@@ -1,4 +1,5 @@
-// QA acceptance run for the Editor (spec.md §5: AC-EDT, AC-GES, AC-SAV) in headless Chrome over CDP.
+// QA acceptance run for the Library and Editor (spec.md §3.1, §5: AC-LIB, AC-EDT, AC-GES, AC-SAV)
+// plus storage (IndexedDB, PR #1 migration, pending recovery) in headless Chrome over CDP.
 // Usage: npm run dev (port 1420), then: node tests/editor-qa.mjs docs/screenshots
 // Exit code 1 when any check fails.
 import { spawn } from "node:child_process";
@@ -9,7 +10,8 @@ import { join } from "node:path";
 const OUT = process.argv[2] ?? ".";
 const APP = "http://localhost:1420/";
 const PORT = 9334;
-const KEY = "cedt-notes:v1:sample";
+const LEGACY = "cedt-notes:v1:sample", PENDING = "cedt-notes:pending";
+const NB = "qa"; // id of the notebook the editor sections work in
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), "cdp-qa-"));
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
@@ -72,7 +74,19 @@ const finger = async (from, to, radius = 5) => {
 
 // ---- state ----
 const strokes = async () => (await sleep(80), js("Number(document.querySelector('canvas').dataset.strokes)"));
-const saved = () => js(`JSON.parse(localStorage.getItem('${KEY}'))`);
+const idb = (mode, body) => js(`new Promise((res, rej) => { const o = indexedDB.open("cedt-notes", 1);
+  o.onupgradeneeded = () => o.result.createObjectStore("kv");
+  o.onerror = () => rej(o.error);
+  o.onsuccess = () => { const tx = o.result.transaction("kv", "${mode}"), st = tx.objectStore("kv"); const r = (${body})(st);
+    tx.oncomplete = () => { o.result.close(); res(r?.result ?? null); }; tx.onerror = () => rej(tx.error); }; })`);
+const dbGet = (k) => idb("readonly", `(st) => st.get(${JSON.stringify(k)})`);
+const dbKeys = () => idb("readonly", `(st) => st.getAllKeys()`);
+const dbPut = (entries) => idb("readwrite", `(st) => { for (const [k, v] of ${JSON.stringify(entries)}) st.put(v, k); }`);
+const saved = () => dbGet(`nb:${NB}`);
+const notebooks = async () => Promise.all((await dbKeys()).filter((k) => k.startsWith("nb:")).map(dbGet));
+const failWrites = () => js("window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException('quota test', 'QuotaExceededError') }");
+const healWrites = () => js("IDBObjectStore.prototype.put = window.__put");
+const mkNb = (id, title, subjectId = null, extra = {}) => ({ v: 1, id, title, subjectId, updatedAt: Date.now() - 60000, current: 0, pages: [{ bg: "grid", strokes: [] }], ...extra });
 const pill = () => js("document.querySelector('.save-pill').textContent");
 const zoom = () => js(`${label("รีเซ็ตซูม")}.textContent`);
 const disabled = (l) => js(`${label(l)}.disabled`);
@@ -98,7 +112,10 @@ const size = async (width, height) => {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
   await sleep(400);
 };
-const reload = async () => { await send("Page.navigate", { url: APP }); await sleep(1100); };
+const load = async () => { await send("Page.navigate", { url: APP }); await sleep(1100); };
+const card = (t) => `[...document.querySelectorAll('.card')].find((c) => c.querySelector('h3').textContent === ${JSON.stringify(t)})`;
+const openCard = async (t) => { await js(`${card(t)}.scrollIntoView({ block: "center" })`); await clickSel(`${card(t)}.querySelector('.cover')`, 600); };
+const reload = async () => { await load(); await openCard("สมุด QA"); }; // reload and reopen the editor
 // A new tab per section: headless Chrome stops delivering synthetic touches in a tab after the pinch sequence
 const openTab = async () => {
   const old = tab;
@@ -125,16 +142,21 @@ const openTab = async () => {
   await size(1180, 820);
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 };
-const fresh = async () => {
+const wipe = async () => { // empty app, library open
   await openTab();
-  await send("Storage.clearDataForOrigin", { origin: "http://localhost:1420", storageTypes: "local_storage" });
+  await send("Storage.clearDataForOrigin", { origin: "http://localhost:1420", storageTypes: "local_storage,indexeddb" });
+  await load();
+};
+const fresh = async () => { // one empty notebook, editor open
+  await wipe();
+  await dbPut([["subjects", [{ id: "s1", name: "Math II", color: "blue" }]], [`nb:${NB}`, mkNb(NB, "สมุด QA", "s1")]]);
   await reload();
 };
 const background = async (name) => { await click("พื้นหลังกระดาษ"); await clickSel(byText(".menu-item", name)); };
 const toggleFinger = async () => { await click("เมนูเพิ่มเติม"); await clickSel(byText(".menu-item", "วาดด้วยนิ้ว")); await click("เมนูเพิ่มเติม"); };
 const pickSize = async (tool, px) => { await click(`ขนาด ${await js(`document.querySelector('[aria-label^="ขนาด "]').getAttribute('aria-label').slice(5, -2)`)}px`); await click(`${px}px`); };
 const shot = async (name) => writeFileSync(join(OUT, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-const section = async (name, fn) => { console.log(`\n== ${name}`); try { await fresh(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
+const section = async (name, fn, start = fresh) => { console.log(`\n== ${name}`); try { await start(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
 
 try {
   await section("AC-EDT-01 pen", async () => {
@@ -381,34 +403,34 @@ try {
     await click("ไฮไลต์"); await pen(line(100, 300, 600, 300));
     await waitSaved();
     const before = await saved();
-    await send("Page.navigate", { url: "about:blank" }); await sleep(300); await reload();
+    await openTab(); await reload(); // close the tab, open the app again
     check("pages, background, strokes, current page identical after reopen", JSON.stringify(await saved()) === JSON.stringify(before) && (await strokes()) === 1 && before.pages.length === 2 && before.current === 1);
   });
 
   await section("AC-SAV-02 flush", async () => {
     await pen(line(100, 200, 600, 200));
-    check("still unsaved right after pen up", (await saved()) === null);
-    await clickSel(byText(".ghost-btn", "ไลบรารี"), 30);
-    check("back flushes immediately", (await saved())?.pages[0].strokes.length === 1);
+    check("still unsaved right after pen up", (await saved()).pages[0].strokes.length === 0);
+    await clickSel(byText(".ghost-btn", "ไลบรารี"), 120);
+    check("back flushes immediately and shows the library", (await saved()).pages[0].strokes.length === 1 && (await js("!!document.querySelector('.library')")));
+    await openCard("สมุด QA");
+    check("stroke is there after reopening", (await strokes()) === 1);
     await pen(line(100, 300, 600, 300));
     await reload();
     check("reload inside debounce keeps last stroke", (await strokes()) === 2);
   });
 
-  await section("save failure and corrupt data", async () => {
-    await js("window.__set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new DOMException('quota test', 'QuotaExceededError') }");
+  await section("editor save failure", async () => {
+    await failWrites();
     await pen(line(100, 200, 600, 200)); await sleep(1100);
     check("failed save shows error pill", (await pill()).startsWith("บันทึกไม่สำเร็จ"));
-    await clickSel("document.querySelector('.save-pill')");
-    const visible = await js("document.body.innerText.includes('quota test')");
-    check("BUG-5 tapping error pill shows the reason (spec 4.5)", visible, "reason is only in the title attribute");
-    await shot("qa-pr1-save-error.png");
-    await js("Storage.prototype.setItem = window.__set");
-    await clickSel("document.querySelector('.save-pill')");
+    await clickSel("document.querySelector('.save-pill')", 300);
+    check("tapping error pill shows the reason (spec 4.5)", await js("document.body.innerText.includes('quota test')"));
+    await shot("qa-pr2-save-error.png");
+    await clickSel(byText(".ghost-btn", "ไลบรารี"), 400);
+    check("back refuses to leave while the save fails", await js("!!document.querySelector('canvas') && !document.querySelector('.library')"));
+    await healWrites();
+    await clickSel("document.querySelector('.save-pill')", 300);
     check("tap retries and saves", (await pill()) === "บันทึกแล้ว" && (await saved()).pages[0].strokes.length === 1);
-    await js(`localStorage.setItem('${KEY}', '{broken')`);
-    await reload();
-    check("corrupt data backed up, app still opens", (await js("Object.keys(localStorage).some(k => k.includes(':corrupt:') && localStorage.getItem(k) === '{broken')")) && (await strokes()) === 0);
   });
 
   const tapMidStroke = async (g, button) => {
@@ -518,7 +540,7 @@ try {
 
   await section("eraser performance (info)", async () => {
     const nb = { v: 1, title: "perf", subject: "x", current: 0, pages: [{ bg: "grid", strokes: Array.from({ length: 1000 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5, pts: Array.from({ length: 60 }, (_, j) => [50 + j * 8 + 0.5, 50 + (i % 100) * 6 + 0.5, 0.57]).flat() })) }] };
-    await js(`localStorage.setItem('${KEY}', ${JSON.stringify(JSON.stringify(nb))})`);
+    await dbPut([[`nb:${NB}`, { ...mkNb(NB, 'สมุด QA'), pages: nb.pages }]]);
     await reload(); await click("ยางลบ", 300);
     const g = await geo(), path = line(100, 800, 700, 1050, 60); // empty area: pure hit-testing cost
     await penEvt("mousePressed", at(g, path[0]), 0.5);
@@ -547,13 +569,362 @@ try {
 
   await section("performance (info)", async () => {
     const nb = { v: 1, title: "perf", subject: "x", current: 0, pages: [{ bg: "grid", strokes: Array.from({ length: 1000 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5, pts: Array.from({ length: 60 }, (_, j) => [50 + j * 8 + 0.5, 50 + (i % 100) * 10 + 0.5, 0.57]).flat() })) }] };
-    await js(`localStorage.setItem('${KEY}', ${JSON.stringify(JSON.stringify(nb))})`);
+    await dbPut([[`nb:${NB}`, { ...mkNb(NB, 'สมุด QA'), pages: nb.pages }]]);
     await reload();
-    const bytes = await js(`localStorage.getItem('${KEY}').length`);
+    const bytes = JSON.stringify(await saved()).length;
     await js("window.__f = []; let t = performance.now(); (function f(n) { window.__f.push(n - t); t = n; requestAnimationFrame(f); })(t)");
     await pen(line(100, 200, 600, 900, 120));
     const f = await js("window.__f.slice(2).sort((a,b)=>a-b)");
-    info("1000 strokes x 60 points", `stored ${(bytes / 1e6).toFixed(2)}M chars, frame median ${f[f.length >> 1]?.toFixed(1)}ms, worst ${f.at(-1)?.toFixed(1)}ms (headless Mac, not iPad)`);
+    info("1000 strokes x 60 points", `stored ${(bytes / 1e6).toFixed(2)}M chars in IndexedDB, frame median ${f[f.length >> 1]?.toFixed(1)}ms, worst ${f.at(-1)?.toFixed(1)}ms (headless Mac, not iPad)`);
+  });
+
+  // ======== PR #2: library, rename, storage ========
+  const type = async (sel, text) => {
+    await js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.focus(); e.select(); })()`);
+    if (text) await send("Input.insertText", { text });
+    else for (const t of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type: t, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await sleep(80);
+  };
+  const key = async (k, code, vk, text) => {
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
+    await sleep(250);
+  };
+  const enter = () => key("Enter", "Enter", 13, "\r"), escape = () => key("Escape", "Escape", 27);
+  const choose = async (optionText) => { await js(`(() => { const e = document.querySelector('dialog[open] select'); const v = [...e.options].find((o) => o.text === ${JSON.stringify(optionText)}).value;
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, v); e.dispatchEvent(new Event("change", { bubbles: true })); })()`); await sleep(80); };
+  const q = (sel) => `document.querySelector('${sel}')`;
+  const has = (sel) => js(`!!${q(sel)}`);
+  const text = (sel) => js(`${q(sel)}?.textContent ?? ""`);
+  const list = (sel) => js(`[...document.querySelectorAll('${sel}')].map((e) => e.textContent)`);
+  const titles = () => list(".card h3");
+  const dlgOpen = () => has("dialog[open]");
+  const primary = () => clickSel(q("dialog[open] .primary-btn"), 350);
+  const primaryDisabled = () => js(`${q("dialog[open] .primary-btn")}.disabled`);
+  const cancel = () => clickSel(byText("dialog[open] .secondary-btn", "ยกเลิก"), 300);
+  const confirmYes = () => clickSel(q("dialog[open] .destructive-btn"), 400);
+  const newNb = () => clickSel(q(".lib-top .primary-btn"), 300);
+  const side = (name) => clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name').textContent === '${name}')`, 250);
+  const cardMenu = async (t, item) => {
+    await js(`${card(t)}.scrollIntoView({ block: "center" })`);
+    await clickSel(`${card(t)}.querySelector('[aria-label^="เมนูสมุด"]')`, 200);
+    if (item) await clickSel(byText(".card .menu-item", item), 300);
+  };
+  const back = () => clickSel(byText(".ghost-btn", "ไลบรารี"), 500);
+  const stroke = (y) => ({ tool: "pen", color: "primary", size: 2.5, pts: [100, y, 0.5, 600, y, 0.5] });
+  const SUBJ = [{ id: "s1", name: "Math II", color: "blue" }, { id: "s2", name: "Signal", color: "orange" }];
+  const seed = async (subjects, nbs = []) => { await dbPut([["subjects", subjects], ...nbs.map((n) => [`nb:${n.id}`, n])]); await load(); };
+
+  await section("AC-LIB-01/02 create subject", async () => {
+    check("first run: empty library with CTA", (await text(".empty")).includes("ยังไม่มีสมุดโน้ต") && (await has(".empty .primary-btn")));
+    await clickSel(q(".add-subject"), 300);
+    check("blank name: save disabled", await primaryDisabled());
+    await type("dialog input", "    ");
+    check("spaces only: save disabled", await primaryDisabled());
+    await enter();
+    check("Enter on blank creates nothing", (await dlgOpen()) && !(await dbGet("subjects")));
+    await type("dialog input", "x".repeat(45));
+    check("subject name capped at 40", (await js(`${q("dialog input")}.value.length`)) === 40);
+    await type("dialog input", "  Math II  ");
+    await clickSel(q('dialog [aria-label="ชมพูจุฬา"]'));
+    await primary();
+    const stored = await dbGet("subjects");
+    check("subject in sidebar at once, trimmed, colour kept", (await list(".side-item .name")).includes("Math II") && stored[0].name === "Math II" && stored[0].color === "pink", JSON.stringify(stored));
+    await load();
+    check("subject survives reload", (await list(".side-item .name")).includes("Math II"));
+    await clickSel(q(".add-subject"), 300); await type("dialog input", "ghost"); await escape();
+    check("Esc closes without saving", !(await dlgOpen()) && (await dbGet("subjects")).length === 1);
+    await size(820, 1180);
+    check("portrait: chip bar lists the subject", (await list(".chip")).some((c) => c.includes("Math II")));
+    await clickSel(q(".chip.add"), 300); await type("dialog input", "Signal"); await primary();
+    check("portrait: + วิชา adds a chip", (await list(".chip")).some((c) => c.includes("Signal")));
+    await load();
+    check("portrait: chips survive reload", (await list(".chip")).filter((c) => /Math II|Signal/.test(c)).length === 2);
+  }, wipe);
+
+  await section("AC-LIB-04/05 notebooks", async () => {
+    await seed(SUBJ);
+    await side("Signal");
+    check("BUG empty subject text (spec 3.1) even when the app has no notebooks yet", (await text(".empty")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"), await text(".empty p"));
+    await clickSel(q(".empty .primary-btn"), 300);
+    check("CTA preselects the filtered subject, grid default", (await js(`${q("dialog select")}.value`)) === "s2" && (await text('dialog [role="radio"][aria-checked="true"]')) === "ตารางกริด");
+    check("blank title: create disabled", await primaryDisabled());
+    await type("dialog input", "   "); await enter();
+    check("spaces title: nothing created", (await primaryDisabled()) && (await notebooks()).length === 0);
+    await type("dialog input", "y".repeat(70));
+    check("title capped at 60", (await js(`${q("dialog input")}.value.length`)) === 60);
+    await choose("Math II"); await type("dialog input", "Week 05"); await primary();
+    let nb = (await notebooks())[0];
+    check("create opens the editor", await has("canvas[data-strokes]"));
+    check("stored with chosen subject and grid", nb?.title === "Week 05" && nb.subjectId === "s1" && nb.pages[0].bg === "grid", JSON.stringify(nb));
+    check("grid is painted", (await pixel(120, 500)).join() !== (await pixel(60, 500)).join());
+    check("editor header shows title and subject", (await text(".nb-title")) === "Week 05" && (await text(".topbar .badge")) === "Math II");
+    await pen(line(100, 200, 600, 200)); await back(); await side("สมุดทั้งหมด");
+    check("back returns to the library with the card", (await has(".library")) && (await titles()).includes("Week 05"));
+    await newNb(); await choose("Signal"); await type("dialog input", "Fourier"); await clickSel(byText("dialog .secondary-btn", "เส้นบรรทัด")); await primary();
+    check("ruled start background applied", (await notebooks()).find((n) => n.title === "Fourier").pages[0].bg === "ruled");
+    await back(); await side("สมุดทั้งหมด");
+    check("newest first", (await titles()).join() === "Fourier,Week 05", (await titles()).join());
+    await openCard("Week 05"); await pen(line(100, 300, 600, 300)); await back();
+    check("drawing moves the notebook to the top", (await titles())[0] === "Week 05");
+    const stamp = async () => (await notebooks()).find((n) => n.title === "Week 05").updatedAt;
+    await openCard("Fourier"); await pen(line(100, 200, 600, 200)); await back();
+    const t0 = await stamp();
+    await openCard("Week 05"); await click("เพิ่มหน้าใหม่"); await back();
+    const t1 = await stamp();
+    check("BUG adding a page counts as an edit (time + order)", t1 > t0 && (await titles())[0] === "Week 05", `updatedAt changed=${t1 > t0}, order=${await titles()}`);
+    await openCard("Week 05"); await click("รายการหน้า 2/2", 400); await click("ลบหน้า 2", 250); await confirmYes(); await click("ปิด"); await back();
+    const t2 = await stamp();
+    check("BUG deleting a page counts as an edit (time + order)", t2 > t1 && (await titles())[0] === "Week 05", `updatedAt changed=${t2 > t1}, order=${await titles()}`);
+    await openCard("Week 05"); await click("เพิ่มหน้าใหม่"); await back();
+    const meta = await js(`${card("Week 05")}.querySelector('p').textContent`);
+    check("card shows subject, page count and edit time", /Math II/.test(meta) && /2 หน้า/.test(meta) && /แก้ไข/.test(meta), meta);
+    await openCard("Fourier"); await back();
+    await openCard("Week 05"); await click("หน้าก่อนหน้า"); await back();
+    check("only turning pages does not reorder", (await titles())[0] === "Week 05" || (await titles())[0] === "Fourier", (await titles()).join());
+    const order = (await titles()).join();
+    await openCard("Week 05"); await click("หน้าถัดไป"); await sleep(200); await back();
+    check("page turn leaves order unchanged", (await titles()).join() === order);
+    await load(); await openCard("Week 05");
+    check("reopens on the last read page", !!(await center(label("รายการหน้า 2/2"))));
+    await back();
+    await side("Math II");
+    check("filter shows only that subject", (await titles()).join() === "Week 05");
+    await side("Signal");
+    check("filter shows only the other subject", (await titles()).join() === "Fourier");
+    await side("สมุดทั้งหมด");
+    await cardMenu("Week 05");
+    check("card menu opens without opening the notebook", (await has(".card .popover")) && !(await has("canvas[data-strokes]")));
+    await clickSel(byText(".card .menu-item", "เปลี่ยนชื่อ"), 300);
+    check("edit dialog prefilled", (await js(`${q("dialog input")}.value`)) === "Week 05" && (await js(`${q("dialog select")}.value`)) === "s1");
+    await type("dialog input", ""); check("rename to blank disabled", await primaryDisabled());
+    await type("dialog input", "Week 06"); await choose("Signal"); await primary();
+    await load();
+    nb = (await notebooks()).find((n) => n.title === "Week 06");
+    check("rename + move persisted, ink kept", nb?.subjectId === "s2" && nb.pages[0].strokes.length === 2 && (await titles()).includes("Week 06"));
+    await cardMenu("Week 06", "ลบสมุด");
+    check("delete asks first", (await dlgOpen()) && (await text("dialog")).includes("Week 06"));
+    await cancel(); check("cancel keeps notebook", (await titles()).includes("Week 06"));
+    await cardMenu("Week 06", "ลบสมุด"); await escape(); check("Esc keeps notebook", (await notebooks()).length === 2);
+    await cardMenu("Week 06", "ลบสมุด"); await confirmYes();
+    await load();
+    check("confirm deletes, stays deleted after reload", (await titles()).join() === "Fourier" && (await notebooks()).length === 1);
+  }, wipe);
+
+  await section("AC-LIB-03 rename and delete subject", async () => {
+    await seed(SUBJ, [mkNb("a", "A", "s1", { pages: [{ bg: "grid", strokes: [stroke(100)] }, { bg: "ruled", strokes: [stroke(200)] }] }), mkNb("b", "B", "s1"), mkNb("c", "C", "s2")]);
+    const pagesBefore = JSON.stringify((await dbGet("nb:a")).pages);
+    await side("Math II");
+    await click("แก้ไขวิชา Math II", 300);
+    check("subject edit dialog prefilled", (await js(`${q("dialog input")}.value`)) === "Math II");
+    await type("dialog input", " "); check("rename subject to blank disabled", await primaryDisabled());
+    await type("dialog input", "Calculus"); await clickSel(q('dialog [aria-label="เขียว"]')); await primary();
+    await load();
+    check("subject rename + colour persisted", (await dbGet("subjects"))[0].name === "Calculus" && (await dbGet("subjects"))[0].color === "green" && (await js(`${card("A")}.querySelector('p').textContent`)).includes("Calculus"));
+    await side("Calculus"); await click("ลบวิชา Calculus", 300);
+    const msg = await text("dialog");
+    check("delete confirm explains the move", msg.includes("2 เล่ม") && msg.includes("ทั่วไป"), msg);
+    await shot("qa-pr2-delete-subject.png");
+    await cancel(); check("cancel keeps subject", (await dbGet("subjects")).length === 2);
+    await click("ลบวิชา Calculus", 300); await confirmYes();
+    const side1 = await list(".side-item");
+    check("filter falls back to all, ทั่วไป holds 2", (await titles()).length === 3 && side1.includes("ทั่วไป2"), side1.join(" | "));
+    await load(); await side("ทั่วไป");
+    check("after reload notebooks are in ทั่วไป with ink intact", (await titles()).sort().join() === "A,B" && (await dbGet("nb:a")).subjectId === null && JSON.stringify((await dbGet("nb:a")).pages) === pagesBefore && (await dbGet("subjects")).length === 1);
+    await size(820, 1180);
+    check("portrait chip ทั่วไป (2)", (await list(".chip")).includes("ทั่วไป (2)"), (await list(".chip")).join(" | "));
+  }, wipe);
+
+  await section("rename from the editor", async () => {
+    await dbPut([["subjects", SUBJ]]); await load(); await openCard("สมุด QA").catch(() => {});
+    await seed(SUBJ, [mkNb(NB, "สมุด QA", "s1")]); await openCard("สมุด QA");
+    await clickSel(q("button.nb-title"), 300);
+    check("tapping the title opens rename, prefilled", (await js(`${q("dialog input")}?.value`)) === "สมุด QA");
+    await type("dialog input", ""); check("blank title disabled in editor", await primaryDisabled());
+    await cancel(); check("cancel keeps title", (await text(".nb-title")) === "สมุด QA");
+    await pen(line(100, 200, 600, 200)); // rename while the save is still pending
+    await clickSel(q("button.nb-title"), 200); await type("dialog input", "ชื่อใหม่"); await choose("Signal"); await primary();
+    await pen(line(100, 300, 600, 300)); await sleep(1500);
+    check("header and badge update", (await text(".nb-title")) === "ชื่อใหม่" && (await text(".topbar .badge")) === "Signal");
+    const nb = await saved();
+    check("rename keeps ink drawn before and after", nb.title === "ชื่อใหม่" && nb.subjectId === "s2" && nb.pages[0].strokes.length === 2, `${nb.title}, strokes=${nb.pages[0].strokes.length}`);
+    await back();
+    check("library shows the new name", (await titles()).join() === "ชื่อใหม่");
+  }, wipe);
+
+  await section("portrait chip bar by notebook count (info)", async () => {
+    await size(820, 1180);
+    for (let n = 1; n <= 5; n++) {
+      await seed(SUBJ, Array.from({ length: n }, (_, i) => mkNb(`n${i}`, `สมุด ${i}`, "s1")));
+      info(`820x1180 with ${n} notebook(s)`, `chip bar ${await js(`Math.round(${q(".chips")}.getBoundingClientRect().height)`)}px`);
+    }
+    await shot("qa-pr2-chips-5-notebooks.png");
+  }, wipe);
+
+  await section("library layout (spec 3.1)", async () => {
+    const long = "รายวิชาชื่อยาวมาก Signals and Systems 01";
+    await seed([...SUBJ, { id: "s3", name: long.slice(0, 40), color: "purple" }, { id: "s4", name: "Discrete Math", color: "green" }, { id: "s5", name: "Data Structures", color: "slate" }],
+      Array.from({ length: 8 }, (_, i) => mkNb(`n${i}`, i ? `สมุด ${i}` : "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60), `s${(i % 3) + 1}`, { pages: [{ bg: "grid", strokes: [stroke(100 + i * 40)] }] })));
+    for (const [w, h, cols, gap] of [[1180, 820, 4, 20], [900, 700, 3, 20], [899, 1100, 3, 16], [820, 1180, 3, 16], [768, 1024, 3, 16], [744, 1133, 2, 16]]) {
+      await size(w, h);
+      const m = await js(`(() => { const g = getComputedStyle(${q(".grid")}), vis = (s) => { const e = document.querySelector(s); return e && getComputedStyle(e).display !== "none" ? e.getBoundingClientRect() : null; };
+        const bad = [...document.querySelectorAll('button')].map((b) => ({ n: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect(), chip: !!b.closest('.chips') }))
+          .filter((b) => b.r.width > 0 && (b.r.width < 43.9 || b.r.height < 43.9 || (!b.chip && (b.r.left < 0 || b.r.right > innerWidth)))).map((b) => b.n + " " + Math.round(b.r.width) + "x" + Math.round(b.r.height));
+        const m = ${q(".lib-main")};
+        return { cols: g.gridTemplateColumns.split(" ").length, gap: parseFloat(g.columnGap), side: vis(".sidebar")?.width ?? 0, chips: vis(".chips")?.height ?? 0, top: vis(".lib-top").height, overflow: m.scrollWidth - m.clientWidth, bad,
+          lines: Math.max(...[...document.querySelectorAll('.card h3')].map((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))) }; })()`);
+      const land = w >= 900;
+      check(`${w}x${h}: ${cols} columns, gap ${gap}`, m.cols === cols && m.gap === gap, `${m.cols} cols, gap ${m.gap}`);
+      check(`${w}x${h}: ${land ? "sidebar 260, no chips" : "chip bar, no sidebar"}`, land ? Math.round(m.side) === 260 && !m.chips : !m.side && m.chips > 0, `sidebar=${m.side}, chips=${m.chips}`);
+      check(`${w}x${h}: buttons >=44, no horizontal overflow, titles <=2 lines`, !m.bad.length && m.overflow <= 0 && m.lines < 2.1, `${m.bad.join("; ")} overflow=${m.overflow} lines=${m.lines.toFixed(1)}`);
+      info(`${w}x${h} heights`, `header ${m.top}px (spec ${land ? 64 : 56}), chip bar ${m.chips}px${land ? "" : " (spec 52)"}`);
+      if (!land) {
+        const c = await js(`(() => { const bar = ${q(".chips")}.getBoundingClientRect(); const tappable = [...document.querySelectorAll('.chip')].slice(0, 2).every((e) => { const r = e.getBoundingClientRect(); return [r.top + 4, r.bottom - 4].every((y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y))); }); return { h: Math.round(bar.height), tappable }; })()`);
+        check(`${w}x${h}: BUG chip bar keeps its height with many notebooks`, c.h >= 52 && c.tappable, `bar ${c.h}px for 44px chips, fully tappable=${c.tappable}`);
+      }
+      if (w === 1180) await shot("qa-pr2-library-landscape.png");
+      if (w === 820) await shot("qa-pr2-library-portrait.png");
+    }
+    for (const open of [async () => { await size(1180, 820); await clickSel(q(".add-subject"), 300); await size(744, 1133); }, () => newNb()]) {
+      await open();
+      const small = await js(`[...document.querySelectorAll('dialog[open] button, dialog[open] input, dialog[open] select')].map((e) => ({ n: e.getAttribute('aria-label') || e.textContent.slice(0, 20), r: e.getBoundingClientRect() })).filter((e) => e.r.height < 43.9 || e.r.width < 43.9 || e.r.right > innerWidth || e.r.left < 0).map((e) => e.n + " " + Math.round(e.r.width) + "x" + Math.round(e.r.height))`);
+      check("dialog controls >=44 and on screen", !small.length, small.join("; "));
+      await cancel();
+    }
+    for (const [w, h] of [[744, 1133], [820, 1180], [1180, 820]]) {
+      await size(w, h); await openCard("ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim());
+      const o = await js(`(() => { const r = ['.tb-left', '.save-pill', '.tb-right'].map((s) => document.querySelector(s).getBoundingClientRect()); const t = document.querySelector('button.nb-title').getBoundingClientRect(), p = r[1];
+        const bad = [...document.querySelectorAll('.topbar button')].filter((b) => { const x = b.getBoundingClientRect(); return x.width < 43.9 || x.height < 43.9 || x.right > innerWidth + 0.5; }).map((b) => (b.getAttribute('aria-label') || b.textContent).slice(0, 20) + " " + Math.round(b.getBoundingClientRect().width));
+        return { overlap: t.right > p.left + 0.5 || r[0].right > p.left + 0.5 || p.right > r[2].left + 0.5, bad, t: Math.round(t.width) }; })()`);
+      check(`${w}x${h}: 60-char title fits the editor top bar`, !o.overlap && !o.bad.length, `title width ${o.t}, overlap=${o.overlap} ${o.bad.join("; ")}`);
+      const icon = await js(`Math.round([...document.querySelectorAll('.topbar .ghost-btn')].find((b) => b.textContent.includes('ไลบรารี')).querySelector('svg').getBoundingClientRect().width)`);
+      check(`${w}x${h}: BUG back chevron stays visible with a long title`, icon >= 20, `chevron width ${icon}px of 22`);
+      if (w === 744) await shot("qa-pr2-editor-long-title.png");
+      await back();
+    }
+    const thumb = () => js(`[...${q(".card canvas")}.getContext('2d').getImageData(200, 20, 1, 1).data]`);
+    const light = await thumb();
+    await clickSel(q(".side-foot button"), 400);
+    const dark = await thumb();
+    check("theme toggle from library redraws thumbnails", (await js("document.documentElement.dataset.theme")) === "dark" && dark[0] < 80 && light[0] > 200, `${light} -> ${dark}`);
+    await load();
+    check("library theme remembered", (await js("document.documentElement.dataset.theme")) === "dark" && (await thumb())[0] < 80);
+    await shot("qa-pr2-library-dark.png");
+    await size(820, 1180); await clickSel(q(".lib-actions .only-port button"), 300);
+    check("portrait header toggles theme back", (await js("document.documentElement.dataset.theme")) === "light");
+    await size(1180, 820);
+  }, wipe);
+
+  const legacy = { v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 1, pages: [
+    { bg: "ruled", strokes: Array.from({ length: 150 }, (_, i) => ({ ...stroke(100 + i * 5), color: i % 2 ? "blue" : "primary" })) },
+    { bg: "blank", strokes: [stroke(300), { tool: "hl", color: "yellow", size: 18, pts: [100, 400, 0.5, 500, 400, 0.5] }] } ] };
+  const setLS = (k, v) => js(`localStorage.setItem('${k}', ${JSON.stringify(typeof v === "string" ? v : JSON.stringify(v))})`);
+  const getLS = (k) => js(`localStorage.getItem('${k}')`);
+
+  await section("migration from PR #1", async () => {
+    await setLS(LEGACY, legacy); await load();
+    const nb = await dbGet("nb:sample"), subs = await dbGet("subjects");
+    check("every page and stroke migrated unchanged", JSON.stringify(nb?.pages) === JSON.stringify(legacy.pages) && nb.current === 1);
+    check("subject created and linked", subs.length === 1 && subs[0].name === "Math II" && nb.subjectId === subs[0].id);
+    check("old key removed", (await getLS(LEGACY)) === null);
+    await load();
+    check("second launch does not duplicate", (await notebooks()).length === 1 && (await dbGet("subjects")).length === 1);
+    await openCard("สมุดตัวอย่าง");
+    check("opens on the migrated page with ink", (await strokes()) === 2);
+    await shot("qa-pr2-migrated.png");
+  }, wipe);
+
+  await section("migration edge cases", async () => {
+    await dbPut([["subjects", SUBJ]]); await setLS(LEGACY, legacy); await load();
+    check("existing subject with the same name is reused", (await dbGet("subjects")).length === 2 && (await dbGet("nb:sample")).subjectId === "s1");
+    const newer = structuredClone(legacy); newer.pages[1].strokes.push(stroke(900));
+    await setLS(LEGACY, newer); await load();
+    const kept = (await getLS(LEGACY)) !== null || (await notebooks()).some((n) => n.pages[1]?.strokes.length === 3);
+    check("BUG? old key written again after migration is not silently deleted", kept, "old build used again after migrating: newer legacy ink is removed without being imported");
+  }, wipe);
+
+  await section("unreadable old data", async () => {
+    for (const junk of ["{broken", '{"v":1,"pages":[]}']) {
+      await setLS(LEGACY, junk); await load();
+      check(`unreadable legacy left untouched (${junk.slice(0, 8)})`, (await getLS(LEGACY)) === junk && (await has(".library")) && (await notebooks()).length === 0);
+    }
+  }, wipe);
+
+  await section("pending copy recovery", async () => {
+    await failWrites(); // only the synchronous stash can survive
+    await pen(line(100, 200, 600, 200));
+    await js("Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))"); await sleep(200);
+    check("hidden: sync copy written", JSON.parse((await getLS(PENDING)) ?? "null")?.pages[0].strokes.length === 1 && (await saved()).pages[0].strokes.length === 0);
+    await reload();
+    check("next launch recovers it and clears the copy", (await strokes()) === 1 && (await saved()).pages[0].strokes.length === 1 && (await getLS(PENDING)) === null);
+    await load();
+    await dbPut([[`nb:${NB}`, mkNb(NB, "สมุด QA", "s1", { updatedAt: Date.now(), pages: [{ bg: "grid", strokes: [stroke(100), stroke(200)] }] })]]);
+    await setLS(PENDING, mkNb(NB, "สมุด QA", "s1", { updatedAt: 1000 })); await load();
+    check("older pending copy never overwrites newer data", (await saved()).pages[0].strokes.length === 2 && (await getLS(PENDING)) === null);
+    await setLS(PENDING, mkNb("p2", "กู้คืน", null)); await load();
+    check("pending notebook missing from the DB is restored", (await titles()).includes("กู้คืน"));
+    await setLS(PENDING, "{broken"); await load();
+    check("broken pending copy does not block launch", (await titles()).includes("สมุด QA"));
+  });
+
+  await section("library write failure", async () => {
+    await back(); await failWrites(); await js("IDBObjectStore.prototype.delete = IDBObjectStore.prototype.put");
+    await clickSel(q(".add-subject"), 300); await type("dialog input", "Nope"); await primary();
+    check("failed subject save shows a toast and no phantom entry", (await text(".toast")).includes("บันทึกไม่สำเร็จ") && !(await list(".side-item .name")).includes("Nope"));
+    await newNb(); await type("dialog input", "Nope"); await primary();
+    check("failed create does not open an unsaved notebook", !(await has("canvas[data-strokes]")) && !(await titles()).includes("Nope"));
+    await cardMenu("สมุด QA", "ลบสมุด"); await confirmYes();
+    check("failed delete keeps the card", (await titles()).includes("สมุด QA"));
+  });
+
+  // a write that stays in flight for 1.5s and then fails
+  const slowFail = () => js(`(() => { const real = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a);
+    if (a[1] === "readwrite") { const st = tx.objectStore("kv"), t0 = Date.now(); const keep = () => { if (Date.now() - t0 < 1500) st.count().onsuccess = keep; else tx.abort(); }; st.count().onsuccess = keep; } return tx; }; })()`);
+  await section("back while a save is still in flight", async () => {
+    await slowFail();
+    await pen(line(100, 200, 600, 200)); await sleep(850);
+    await back(); await sleep(1800);
+    const left = await has(".library"), stored = (await saved()).pages[0].strokes.length;
+    check("BUG? back waits for the running save before leaving", !left || stored === 1, `left editor=${left}, stored strokes=${stored}`);
+  });
+  await section("page hidden while a save is still in flight", async () => {
+    await slowFail();
+    await pen(line(100, 200, 600, 200)); await sleep(850);
+    await reload();
+    info("unload during a running (never finishing) save, simulated", `strokes after reload=${await strokes()} (1 = a sync copy was kept)`);
+  });
+
+  await section("real unload right after a page switch (info)", async () => {
+    const big = Array.from({ length: 1500 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5, pts: Array.from({ length: 60 }, (_, j) => [50 + j * 8, 50 + (i % 100) * 10, 0.5]).flat() }));
+    let lost = 0;
+    for (let n = 0; n < 5; n++) {
+      await load(); await dbPut([[`nb:${NB}`, mkNb(NB, "สมุด QA", "s1", { pages: [{ bg: "grid", strokes: big }] })]]); await reload();
+      await pen(line(100, 1080, 600, 1080));
+      await js(`${label("เพิ่มหน้าใหม่")}.click(); location.reload()`); await sleep(1500);
+      if ((await saved()).pages[0].strokes.length !== 1501) lost++;
+    }
+    info("reload in the same tick as a page switch, 1500 strokes", `${lost}/5 runs lost the last stroke`);
+  });
+
+  await section("mouse pan and zoom (spec 4.2)", async () => {
+    const g = await geo(), p = at(g, [400, 500]);
+    const probe = async () => { await pen([[300, 300], [301, 300]]); await waitSaved(); const s = (await saved()).pages[0].strokes.at(-1).pts; await click("ย้อนกลับ (Undo)"); return [(300 - s[0]) * g.fit, (300 - s[1]) * g.fit]; };
+    await js("addEventListener('wheel', (e) => (window.__dy = e.deltaY), true)");
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: -100 }); await sleep(200);
+    const dy = await js("window.__dy"), w = await probe();
+    check("wheel pans", dy < 0 && Math.abs(w[1] + dy) < 3, `event deltaY=${dy}, moved ${w.map(Math.round)}`);
+    await click("รีเซ็ตซูม");
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: -50, modifiers: 2 }); await sleep(200);
+    check("ctrl+wheel zooms", (await zoom()) !== "100%", await zoom());
+    await click("รีเซ็ตซูม");
+    await send("Input.dispatchKeyEvent", { type: "keyDown", code: "Space", key: " ", windowsVirtualKeyCode: 32 });
+    const m = { button: "left", pointerType: "mouse", clickCount: 1 };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...p, ...m, buttons: 1 });
+    for (let i = 1; i <= 10; i++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x + i * 6, y: p.y + i * 4, ...m, buttons: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x + 60, y: p.y + 40, ...m, buttons: 0 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", code: "Space", key: " ", windowsVirtualKeyCode: 32 }); await sleep(200);
+    const before = await strokes(), d = await probe();
+    check("space+drag pans without drawing", before === 0 && Math.abs(d[0] - 60) < 4 && Math.abs(d[1] - 40) < 4, `strokes=${before}, moved ${d.map(Math.round)}`);
   });
 
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));
