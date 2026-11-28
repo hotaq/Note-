@@ -906,6 +906,47 @@ try {
     info("reload in the same tick as a page switch, 1500 strokes", `${lost}/5 runs lost the last stroke`);
   });
 
+  // ---- regressions around the PR #2 round-2 fixes ----
+  const hide = () => js("Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))");
+  const show = () => js("delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange'))");
+  const deleteAndRelaunch = async () => {
+    await back(); await cardMenu("สมุด QA", "ลบสมุด"); await confirmYes();
+    const gone = !(await titles()).includes("สมุด QA") && (await saved()) === null;
+    await load();
+    return { gone, after: await titles(), stored: (await saved())?.pages[0].strokes.length ?? null };
+  };
+  await section("deleted notebook stays deleted: save failed on hide, then recovered", async () => {
+    await failWrites(); await pen(line(100, 200, 600, 200)); await hide(); await sleep(300);
+    await show(); await healWrites(); await pen(line(100, 300, 600, 300)); await sleep(1300);
+    info("after the later successful save", `pill=${await pill()}, stale pending copy left=${(await getLS(PENDING)) !== null}`);
+    const r = await deleteAndRelaunch();
+    await shot("qa-pr2-r2-bug14-after-relaunch.png");
+    check("BUG-14a deleted notebook does not come back after relaunch", r.gone && !r.after.includes("สมุด QA"), `deleted=${r.gone}; after relaunch cards=[${r.after}] strokes=${r.stored}`);
+  });
+  await section("deleted notebook stays deleted: hidden while a slow save was running", async () => {
+    await js(`(() => { const real = IDBDatabase.prototype.transaction; window.__tx = real; IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a);
+      if (a[1] === "readwrite") { const st = tx.objectStore("kv"), t0 = Date.now(); const keep = () => { if (Date.now() - t0 < 1200) st.count().onsuccess = keep; }; st.count().onsuccess = keep; } return tx; }; })()`);
+    await pen(line(100, 200, 600, 200)); await sleep(900); await hide(); await sleep(1800); await show();
+    await js("IDBDatabase.prototype.transaction = window.__tx");
+    info("after the slow save committed", `strokes stored=${(await saved()).pages[0].strokes.length}, stale pending copy left=${(await getLS(PENDING)) !== null}`);
+    const r = await deleteAndRelaunch();
+    check("BUG-14b deleted notebook does not come back after relaunch", r.gone && !r.after.includes("สมุด QA"), `deleted=${r.gone}; after relaunch cards=[${r.after}] strokes=${r.stored}`);
+  });
+  await section("unload during a slow save, edits after it started", async () => {
+    await slowFail(); await pen(line(100, 200, 600, 200)); await sleep(850);
+    await pen(line(100, 300, 600, 300)); await reload();
+    check("both strokes survive", (await strokes()) === 2, `strokes=${await strokes()}`);
+  });
+  await section("re-imported legacy notebook", async () => {
+    await setLS(LEGACY, legacy); await load();
+    const newer = structuredClone(legacy); newer.pages[1].strokes.push(stroke(900));
+    await setLS(LEGACY, newer); await load();
+    const all = await notebooks(), copy = all.find((n) => n.id !== "sample");
+    check("both versions kept, copy labelled and identical to the new data", all.length === 2 && copy.title.endsWith("(นำเข้าอีกครั้ง)") && JSON.stringify(copy.pages) === JSON.stringify(newer.pages) && JSON.stringify((await dbGet("nb:sample")).pages) === JSON.stringify(legacy.pages) && (await dbGet("subjects")).length === 1 && (await getLS(LEGACY)) === null);
+    await setLS(LEGACY, legacy); await load();
+    check("unchanged legacy data is not imported twice", (await notebooks()).length === 2 && (await getLS(LEGACY)) === null);
+  }, wipe);
+
   await section("mouse pan and zoom (spec 4.2)", async () => {
     const g = await geo(), p = at(g, [400, 500]);
     const probe = async () => { await pen([[300, 300], [301, 300]]); await waitSaved(); const s = (await saved()).pages[0].strokes.at(-1).pts; await click("ย้อนกลับ (Undo)"); return [(300 - s[0]) * g.fit, (300 - s[1]) * g.fit]; };
