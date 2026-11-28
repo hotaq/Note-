@@ -260,6 +260,7 @@ export default function App() {
   function addSample(e: PointerEvent) {
     const c = cur.current, [x, y] = toPaper(local(e));
     if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+    if (!c.before) return; // pen held off the paper: active (blocks touch) but draws nothing
     const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
     c.eraser = [x, y, r];
     p.strokes = ink.eraseAlong(p.strokes, px, py, x, y, r);
@@ -268,12 +269,12 @@ export default function App() {
     e.preventDefault();
     if (cur.current.id !== null) endDraw(); // a new pointer finishes the previous gesture
     const [x, y] = toPaper(local(e));
-    if (tool !== "eraser" && !ink.onPaper(x, y)) return draw(); // ink starts only on the sheet
+    const onSheet = ink.onPaper(x, y); // ink starts only on the sheet
     capture(e.pointerId);
     cur.current = {
       ...IDLE, id: e.pointerId, type: e.pointerType, page,
       before: tool === "eraser" ? page.strokes : null,
-      live: tool === "eraser" ? null : { tool, color: colors[tool], size: sizes[tool], pts: [] },
+      live: onSheet && tool !== "eraser" ? { tool, color: colors[tool], size: sizes[tool], pts: [] } : null,
     };
     addSample(e.nativeEvent);
     draw();
@@ -291,8 +292,11 @@ export default function App() {
   }
   function cancelDraw() {
     const c = cur.current;
-    if (c.page && c.before) c.page.strokes = c.before; // undo a half-done erase
     cur.current = { ...IDLE };
+    if (c.page && c.before && c.page.strokes !== c.before) {
+      c.page.strokes = c.before; // undo a half-done erase…
+      return changed(); // …and save it: a debounced save may have stored the half-erased page
+    }
     draw();
   }
 
