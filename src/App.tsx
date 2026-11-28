@@ -179,7 +179,10 @@ export default function App() {
       kind: "confirm",
       text: `ลบสมุด "${nb.title}" (${nb.pages.length} หน้า)? ย้อนกลับไม่ได้`,
       ok: "ลบสมุด",
-      run: () => persist([], [db.nbKey(nb.id)], () => notebooks.splice(notebooks.indexOf(nb), 1)),
+      run: () => persist([], [db.nbKey(nb.id)], () => {
+        notebooks.splice(notebooks.indexOf(nb), 1);
+        db.dropPending(nb.id); // a stale unload stash must not bring it back
+      }),
     });
 
   const open = notebooks.find((n) => n.id === openId);

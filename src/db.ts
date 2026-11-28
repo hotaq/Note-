@@ -32,10 +32,15 @@ export async function write(puts: [string, unknown][], dels: string[] = []) {
 }
 
 export async function saveNotebook(nb: Notebook) {
-  // Drop the unload stash only if it is exactly what this save commits (a newer stash must survive)
-  const snapshot = localStorage.getItem(PENDING) !== null ? JSON.stringify(nb) : null;
+  const at = nb.updatedAt; // nb keeps changing while the write runs
   await write([[nbKey(nb.id), nb]]);
-  if (snapshot && localStorage.getItem(PENDING) === snapshot) localStorage.removeItem(PENDING);
+  dropPending(nb.id, at);
+}
+
+// Remove the unload stash of this notebook unless it holds newer edits than `upTo`
+export function dropPending(id: string, upTo = Infinity) {
+  const p = parseNotebook(localStorage.getItem(PENDING));
+  if (p?.id === id && p.updatedAt <= upTo) localStorage.removeItem(PENDING);
 }
 
 export function stashPending(nb: Notebook) {
@@ -74,15 +79,14 @@ async function doLoad() {
     puts.push([nbKey(legacy.id), legacy], ["subjects", subjects]);
   }
 
-  // Recover edits that were stashed on unload but may not have reached IndexedDB
-  const pendingRaw = localStorage.getItem(PENDING), pending = parseNotebook(pendingRaw);
-  if (pending) {
-    const i = notebooks.findIndex((n) => n.id === pending.id);
-    if (i < 0 || pending.updatedAt >= notebooks[i].updatedAt) {
-      if (i < 0) notebooks.push(pending);
-      else notebooks[i] = pending;
-      puts.push([nbKey(pending.id), pending]);
-    }
+  // Recover edits that were stashed on unload but may not have reached IndexedDB (also if the notebook itself is
+  // missing: the stash may be the only copy). Deleting a notebook / a committed save drop its stash (dropPending).
+  const pending = parseNotebook(localStorage.getItem(PENDING));
+  const i = pending ? notebooks.findIndex((n) => n.id === pending.id) : -1;
+  if (pending && (i < 0 || pending.updatedAt >= notebooks[i].updatedAt)) {
+    if (i < 0) notebooks.push(pending);
+    else notebooks[i] = pending;
+    puts.push([nbKey(pending.id), pending]);
   }
 
   if (puts.length) await write(puts);
