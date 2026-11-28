@@ -1,0 +1,625 @@
+import { useEffect, useReducer, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import * as ink from "./ink";
+import type { Bg, History, Notebook, Page, Stroke, Subject, Tool } from "./ink";
+import "./App.css";
+
+const DPR = Math.min(window.devicePixelRatio || 1, 2);
+const BG_LABEL: Record<Bg, string> = { blank: "เปล่า", ruled: "เส้นบรรทัด", grid: "ตารางกริด" };
+const TOOL_LABEL: Record<Tool, string> = { pen: "ปากกา", hl: "ไฮไลต์", eraser: "ยางลบ" };
+const COLOR_LABEL: Record<string, string> = {
+  primary: "ดำ", blue: "น้ำเงิน", red: "แดง", green: "เขียว", purple: "ม่วง", yellow: "เหลือง", pink: "ชมพู", cyan: "ฟ้า",
+};
+
+const ICON: Record<string, string> = {
+  back: "M15 18l-6-6 6-6",
+  undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11",
+  redo: "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13",
+  pen: "M4 20l4-1L19 8a2.1 2.1 0 00-3-3L5 16l-1 4z",
+  hl: "M9 11l-5 5v4h4l5-5M9 11l6-6 4 4-6 6M9 11l4 4M3 21h18",
+  eraser: "M8 20h12M5.5 14.5l9-9a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H9l-3.5-3.5z",
+  pages: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  paper: "M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  left: "M15 18l-6-6 6-6",
+  right: "M9 6l6 6-6 6",
+  plus: "M12 5v14M5 12h14",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
+  close: "M6 6l12 12M18 6L6 18",
+  edit: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
+  moon: "M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z",
+  sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
+  book: "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h11",
+};
+export const Icon = ({ name }: { name: string }) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={name === "more" ? "dots" : undefined}>
+    <path d={ICON[name]} />
+  </svg>
+);
+
+type Css = (name: string) => string;
+const cssReader = (): Css => {
+  const cs = getComputedStyle(document.documentElement);
+  return (name) => cs.getPropertyValue(name).trim();
+};
+
+function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
+  const p = s.pts, n = p.length / 3;
+  ctx.strokeStyle = ctx.fillStyle = css(s.tool === "hl" ? `--hl-${s.color}` : `--ink-${s.color}`);
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (s.tool === "hl") {
+    ctx.globalAlpha = ink.HL_ALPHA;
+    ctx.lineWidth = s.size;
+    ctx.beginPath();
+    ctx.moveTo(p[0], p[1]);
+    for (let i = 1; i < n - 1; i++) ctx.quadraticCurveTo(p[i * 3], p[i * 3 + 1], (p[i * 3] + p[i * 3 + 3]) / 2, (p[i * 3 + 1] + p[i * 3 + 4]) / 2);
+    ctx.lineTo(p[n * 3 - 3] + (n === 1 ? 0.01 : 0), p[n * 3 - 2]);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
+  if (n === 1) {
+    ctx.beginPath();
+    ctx.arc(p[0], p[1], ink.penWidth(s.size, p[2]) / 2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  // Variable width: one mid-point quadratic segment per sample, width from that sample's pressure
+  let sx = p[0], sy = p[1];
+  for (let i = 1; i < n; i++) {
+    const x = p[i * 3], y = p[i * 3 + 1];
+    const ex = i < n - 1 ? (x + p[i * 3 + 3]) / 2 : x, ey = i < n - 1 ? (y + p[i * 3 + 4]) / 2 : y;
+    ctx.lineWidth = ink.penWidth(s.size, p[i * 3 + 2]);
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(x, y, ex, ey);
+    ctx.stroke();
+    sx = ex;
+    sy = ey;
+  }
+}
+
+// Draws one page in paper units (caller sets the transform)
+function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, live: Stroke | null = null) {
+  const W = ink.PAGE_W, H = ink.PAGE_H;
+  ctx.fillStyle = css("--paper-bg");
+  ctx.fillRect(0, 0, W, H);
+  const line = (x1: number, y1: number, x2: number, y2: number, color: string, width: number) => {
+    ctx.strokeStyle = css(color);
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
+  if (page.bg === "ruled") {
+    for (let y = 88; y < H; y += 36) line(0, y, W, y, "--paper-rule-line", 1);
+    line(76, 0, 76, H, "--paper-margin-line", 1.2);
+  } else if (page.bg === "grid") {
+    for (let x = 24; x < W; x += 24) if (x % 120) line(x, 0, x, H, "--paper-grid-line", 1);
+    for (let y = 24; y < H; y += 24) if (y % 120) line(0, y, W, y, "--paper-grid-line", 1);
+    for (let x = 120; x < W; x += 120) line(x, 0, x, H, "--paper-grid-major", 1.2);
+    for (let y = 120; y < H; y += 120) line(0, y, W, y, "--paper-grid-major", 1.2);
+  }
+  const all = live ? [...page.strokes, live] : page.strokes;
+  // Highlighter layer under the pen layer so ink never looks washed out
+  for (const s of all) if (s.tool === "hl") drawStroke(ctx, s, css);
+  for (const s of all) if (s.tool === "pen") drawStroke(ctx, s, css);
+}
+
+export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; width?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const s = (width / ink.PAGE_W) * DPR, ctx = ref.current!.getContext("2d")!;
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    drawPage(ctx, page, cssReader());
+  }, [page, ver, width]);
+  return <canvas ref={ref} width={width * DPR} height={Math.round((width * ink.PAGE_H * DPR) / ink.PAGE_W)} className="thumb" />;
+}
+
+type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
+type Ask = { text: string; ok: string; run: () => void };
+// One gesture in progress; bound to the page it started on
+type Cur = { id: number | null; type: string; page: Page | null; live: Stroke | null; before: Stroke[] | null; eraser: number[] | null };
+const IDLE: Cur = { id: null, type: "", page: null, live: null, before: null, eraser: null };
+
+type Props = {
+  nb: Notebook; // mutable model shared with the library; `bump` re-renders the chrome
+  subject: Subject | undefined;
+  theme: string;
+  toggleTheme: () => void;
+  save: (nb: Notebook) => Promise<void>;
+  stash: (nb: Notebook) => void;
+  onBack: () => void;
+  onRename: () => void;
+};
+
+export default function Editor({ nb, subject, theme, toggleTheme, save: persist, stash, onBack, onRename }: Props) {
+  const [ver, bump] = useReducer((x: number) => x + 1, 0);
+  const [tool, setTool] = useState<Tool>("pen");
+  const [colors, setColors] = useState({ pen: "primary", hl: "yellow" });
+  const [sizes, setSizes] = useState<Record<Tool, number>>({ pen: 2.5, hl: 18, eraser: 24 });
+  const [fingerDraw, setFingerDraw] = useState(false);
+  const [pop, setPop] = useState<Pop>(null);
+  const [drawer, setDrawer] = useState(false);
+  const [save, setSave] = useState<{ state: "saved" | "saving" | "error"; why?: string }>({ state: "saved" });
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const [toast, setToast] = useState("");
+
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const dlg = useRef<HTMLDialogElement>(null);
+  const view = useRef({ w: 0, h: 0, fit: 1, zoom: 1, ox: 0, oy: 0 });
+  const hist = useRef(new WeakMap<Page, History>());
+  const cur = useRef<Cur>({ ...IDLE });
+  const touches = useRef(new Map<number, { x: number; y: number }>());
+  const mousePan = useRef(false);
+  const space = useRef(false);
+  const dirty = useRef(false);
+  const timer = useRef(0);
+  const raf = useRef(0);
+  const saving = useRef<Promise<boolean> | null>(null);
+
+  const page = nb.pages[nb.current];
+  const histOf = (p: Page) => {
+    let x = hist.current.get(p);
+    if (!x) hist.current.set(p, (x = { undo: [], redo: [] }));
+    return x;
+  };
+  const h = () => histOf(page);
+
+  function render() {
+    const c = canvas.current;
+    if (!c) return;
+    const v = view.current, s = v.fit * v.zoom, ctx = c.getContext("2d")!, css = cssReader();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.setTransform(DPR * s, 0, 0, DPR * s, DPR * v.ox, DPR * v.oy);
+    ctx.save();
+    ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
+    ctx.shadowBlur = 18 * DPR;
+    ctx.shadowOffsetY = 4 * DPR;
+    ctx.fillStyle = css("--paper-bg");
+    ctx.fillRect(0, 0, ink.PAGE_W, ink.PAGE_H);
+    ctx.restore();
+    const p = nb.pages[nb.current];
+    drawPage(ctx, p, css, cur.current.live);
+    const e = cur.current.eraser;
+    if (e) {
+      ctx.setLineDash([4 / s, 4 / s]);
+      ctx.lineWidth = 1.2 / s;
+      ctx.strokeStyle = css("--text-secondary");
+      ctx.beginPath();
+      ctx.arc(e[0], e[1], e[2], 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    c.dataset.strokes = String(p.strokes.length); // for Tester (AC-GES-01)
+  }
+  const draw = () => {
+    if (!raf.current) raf.current = requestAnimationFrame(() => { raf.current = 0; render(); });
+  };
+
+  function fitView() {
+    const v = view.current, landscape = v.w >= 900;
+    const top = landscape ? 10 + 56 + 16 : 16; // landscape toolbar floats over the canvas
+    v.fit = landscape ? Math.min((v.w * 0.88) / ink.PAGE_W, (v.h - top - 16) / ink.PAGE_H) : (v.w - 32) / ink.PAGE_W;
+    v.zoom = 1;
+    v.ox = (v.w - ink.PAGE_W * v.fit) / 2;
+    v.oy = top;
+    bump();
+    draw();
+  }
+
+  function zoomAt(zoom: number, mx: number, my: number, fromX = mx, fromY = my) {
+    const v = view.current, z = ink.clamp(zoom, 0.5, 4), k = z / v.zoom;
+    v.ox = mx - (fromX - v.ox) * k;
+    v.oy = my - (fromY - v.oy) * k;
+    v.zoom = z;
+    bump();
+    draw();
+  }
+
+  // ---- saving: debounce 800ms, flush on page switch / back / hide ----
+  // Saves are serialized: a caller waits for the save in flight, then retries if something is still unsaved
+  async function flush(): Promise<boolean> {
+    clearTimeout(timer.current);
+    while (saving.current) await saving.current;
+    if (!dirty.current) return true;
+    dirty.current = false;
+    const run = (async () => {
+      try {
+        await persist(nb);
+        if (!dirty.current) setSave({ state: "saved" });
+        return true;
+      } catch (err) {
+        dirty.current = true;
+        const why = err instanceof DOMException && err.name === "QuotaExceededError"
+          ? `พื้นที่เก็บข้อมูลในเครื่องเต็ม (${err.message})`
+          : err instanceof Error ? err.message : String(err);
+        setSave({ state: "error", why });
+        return false;
+      } finally {
+        saving.current = null;
+      }
+    })();
+    saving.current = run;
+    return run;
+  }
+  // edit=false for navigation-only changes (current page) so "แก้ไขล่าสุด" stays honest
+  function changed(now = false, edit = true) {
+    dirty.current = true;
+    if (edit) nb.updatedAt = Date.now();
+    bump();
+    draw();
+    setSave({ state: "saving" });
+    clearTimeout(timer.current);
+    if (now) return void flush();
+    timer.current = window.setTimeout(flush, 800);
+  }
+  const hideNow = () => {
+    if (!dirty.current && !saving.current) return;
+    stash(nb); // synchronous copy: IndexedDB may not finish before the page is gone
+    flush();
+  };
+
+  // ---- pointer input ----
+  const local = (e: { clientX: number; clientY: number }): [number, number] => {
+    const r = canvas.current!.getBoundingClientRect();
+    return [e.clientX - r.left, e.clientY - r.top];
+  };
+  const toPaper = ([sx, sy]: [number, number]) => {
+    const v = view.current, s = v.fit * v.zoom;
+    return [(sx - v.ox) / s, (sy - v.oy) / s];
+  };
+  function capture(id: number) {
+    try { canvas.current!.setPointerCapture(id); } catch { /* synthetic events have no capturable pointer */ }
+  }
+  function addSample(e: PointerEvent) {
+    const c = cur.current, [x, y] = toPaper(local(e));
+    if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+    if (!c.before) return; // pen held off the paper: active (blocks touch) but draws nothing
+    const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
+    c.eraser = [x, y, r];
+    p.strokes = ink.eraseAlong(p.strokes, px, py, x, y, r);
+  }
+  function startDraw(e: RPointerEvent) {
+    e.preventDefault();
+    if (cur.current.id !== null) endDraw(); // a new pointer finishes the previous gesture
+    const [x, y] = toPaper(local(e));
+    const onSheet = ink.onPaper(x, y); // ink starts only on the sheet
+    capture(e.pointerId);
+    cur.current = {
+      ...IDLE, id: e.pointerId, type: e.pointerType, page,
+      before: tool === "eraser" ? page.strokes : null,
+      live: onSheet && tool !== "eraser" ? { tool, color: colors[tool], size: sizes[tool], pts: [] } : null,
+    };
+    addSample(e.nativeEvent);
+    draw();
+  }
+  function endDraw() {
+    const c = cur.current, p = c.page;
+    cur.current = { ...IDLE };
+    if (p && c.live) ink.commit(p, histOf(p), [...p.strokes, c.live]);
+    else if (p && c.before && c.before !== p.strokes) {
+      const after = p.strokes;
+      p.strokes = c.before;
+      ink.commit(p, histOf(p), after); // whole eraser drag = one undo step
+    } else return draw();
+    changed();
+  }
+  function cancelDraw() {
+    const c = cur.current;
+    cur.current = { ...IDLE };
+    if (c.page && c.before && c.page.strokes !== c.before) {
+      c.page.strokes = c.before; // undo a half-done erase…
+      return changed(); // …and save it: a debounced save may have stored the half-erased page
+    }
+    draw();
+  }
+
+  function onDown(e: RPointerEvent) {
+    setPop(null);
+    const t = e.pointerType;
+    if (t === "touch") {
+      if (cur.current.type === "pen") return; // palm rejection: ignore touches while the Pencil writes
+      if (e.width > 30 || e.height > 30) return; // palm-sized contact
+      capture(e.pointerId);
+      touches.current.set(e.pointerId, (([x, y]) => ({ x, y }))(local(e)));
+      if (touches.current.size === 2 && cur.current.type === "touch") cancelDraw(); // second finger: pinch instead
+      if (touches.current.size === 1 && fingerDraw) startDraw(e);
+      return;
+    }
+    if (t === "mouse" && e.button !== 0) return;
+    if (t === "mouse" && space.current) {
+      mousePan.current = true;
+      capture(e.pointerId);
+      return;
+    }
+    if (t === "pen") touches.current.clear(); // the Pencil wins over an ongoing pan
+    startDraw(e);
+  }
+
+  function onMove(e: RPointerEvent) {
+    const id = e.pointerId;
+    if (id === cur.current.id) {
+      const list = e.nativeEvent.getCoalescedEvents?.() ?? [];
+      for (const ev of list.length ? list : [e.nativeEvent]) addSample(ev);
+      draw();
+      return;
+    }
+    const v = view.current;
+    if (mousePan.current && e.pointerType === "mouse") {
+      v.ox += e.movementX;
+      v.oy += e.movementY;
+      return draw();
+    }
+    if (tool === "eraser" && e.pointerType !== "touch" && cur.current.id === null) {
+      const [x, y] = toPaper(local(e)); // hover preview of the eraser size
+      cur.current.eraser = [x, y, sizes.eraser];
+      return draw();
+    }
+    const t = touches.current, prev = t.get(id);
+    if (!prev) return;
+    const [x, y] = local(e);
+    if (t.size === 1) {
+      if (fingerDraw) return;
+      v.ox += x - prev.x;
+      v.oy += y - prev.y;
+      t.set(id, { x, y });
+      return draw();
+    }
+    if (t.size === 2) {
+      const other = [...t.entries()].find(([k]) => k !== id)![1];
+      const d0 = Math.hypot(prev.x - other.x, prev.y - other.y) || 1, d1 = Math.hypot(x - other.x, y - other.y);
+      t.set(id, { x, y });
+      zoomAt(v.zoom * (d1 / d0), (x + other.x) / 2, (y + other.y) / 2, (prev.x + other.x) / 2, (prev.y + other.y) / 2);
+    }
+  }
+
+  function onUp(e: RPointerEvent) {
+    touches.current.delete(e.pointerId);
+    if (e.pointerType === "mouse") mousePan.current = false;
+    if (e.pointerId === cur.current.id) endDraw(); // pointercancel too: keep the ink drawn so far
+  }
+
+  // ---- actions ----
+  const doUndo = () => ink.undo(page, h()) && changed();
+  const doRedo = () => ink.redo(page, h()) && changed();
+  // edit=true when pages were added/removed (counts as "แก้ไขล่าสุด"); plain navigation is not an edit
+  const goPage = (i: number, edit = false) => {
+    if (cur.current.id !== null) endDraw(); // finish ink on the page it was drawn on
+    nb.current = ink.clamp(i, 0, nb.pages.length - 1);
+    changed(true, edit);
+  };
+  const addPage = () => {
+    nb.pages.push(ink.newPage(page.bg));
+    goPage(nb.pages.length - 1, true);
+  };
+  const deletePage = () =>
+    setAsk({
+      text: `ลบหน้า ${nb.current + 1} และเส้นทั้งหมดในหน้านี้? ย้อนกลับไม่ได้`,
+      ok: "ลบหน้า",
+      run: () => {
+        nb.pages.splice(nb.current, 1);
+        goPage(Math.min(nb.current, nb.pages.length - 1), true);
+      },
+    });
+  const clearPage = () =>
+    setAsk({
+      text: "ล้างเส้นทั้งหมดในหน้านี้? (กด Undo เพื่อเอากลับได้)",
+      ok: "ล้างหน้า",
+      run: () => {
+        if (!page.strokes.length) return;
+        ink.commit(page, h(), []);
+        changed();
+      },
+    });
+  const pickTool = (t: Tool) => {
+    if (tool === t) return setPop(pop === `size:${t}` ? null : `size:${t}`);
+    setTool(t);
+    setPop(null);
+  };
+  const goLibrary = async () => {
+    if (cur.current.id !== null) endDraw();
+    if (await flush()) onBack();
+    else setToast("บันทึกไม่สำเร็จ — ยังอยู่หน้าเดิมเพื่อไม่ให้เส้นหาย");
+  };
+
+  // ---- effects (registered once; handlers read refs / the mutable notebook) ----
+  useEffect(() => {
+    const c = canvas.current!;
+    const ro = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      Object.assign(view.current, { w: width, h: height });
+      c.width = Math.round(width * DPR);
+      c.height = Math.round(height * DPR);
+      fitView(); // rotation/resize: refit; strokes stay in paper units
+    });
+    ro.observe(c.parentElement!);
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const [x, y] = local(e);
+      if (e.ctrlKey || e.metaKey) return zoomAt(view.current.zoom * Math.exp(-e.deltaY * 0.01), x, y);
+      view.current.ox -= e.deltaX;
+      view.current.oy -= e.deltaY;
+      draw();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.target instanceof HTMLInputElement) return;
+      e.preventDefault(); // don't "click" the focused button
+      space.current = e.type === "keydown";
+    };
+    const hide = () => document.visibilityState === "hidden" && hideNow();
+    c.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", hideNow);
+    return () => {
+      ro.disconnect();
+      c.removeEventListener("wheel", wheel);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", hideNow);
+      flush();
+    };
+  }, []);
+
+  useEffect(() => draw(), [theme]);
+
+  useEffect(() => {
+    const close = (e: PointerEvent) => !(e.target as Element).closest("[data-pop]") && setPop(null);
+    window.addEventListener("pointerdown", close, true);
+    return () => window.removeEventListener("pointerdown", close, true);
+  }, []);
+
+  useEffect(() => {
+    if (ask) dlg.current?.showModal();
+  }, [ask]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 2800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // ---- view ----
+  const hh = h();
+  const n = nb.pages.length;
+  const sizeTool = pop?.startsWith("size:") ? (pop.slice(5) as Tool) : tool;
+  const sizePop = (
+    <div className="popover" data-pop role="menu" aria-label={`ขนาด${TOOL_LABEL[sizeTool]}`}>
+      {ink.SIZES[sizeTool].map((s) => (
+        <button key={s} className="icon-btn" aria-pressed={sizes[sizeTool] === s} aria-label={`${s}px`}
+          onClick={() => { setSizes({ ...sizes, [sizeTool]: s }); setPop(null); }}>
+          <span className="size-dot" style={{ width: Math.min(s, 26), height: Math.min(s, 26) }} />
+        </button>
+      ))}
+    </div>
+  );
+  const anchor = (key: Pop, button: ReactNode, content: ReactNode) => (
+    <span className="anchor" data-pop>{button}{pop === key && content}</span>
+  );
+  const swatches = tool === "hl" ? ink.HL_COLORS : ink.PEN_COLORS;
+
+  return (
+    <div className="editor">
+      <header className="topbar">
+        <div className="tb-left">
+          <button className="ghost-btn" onClick={goLibrary}><Icon name="back" />ไลบรารี</button>
+          <button className="ghost-btn nb-title" onClick={onRename} aria-label={`แก้ไขชื่อสมุด ${nb.title}`}>{nb.title}</button>
+          <span className="badge"><i style={{ background: `var(--subject-${subject?.color ?? "slate"})` }} />{subject?.name ?? "ทั่วไป"}</span>
+        </div>
+        <button className={`save-pill ${save.state}`} role="status" aria-live="polite"
+          title={save.why} onClick={async () => save.state === "error" && !(await flush()) && setToast(`บันทึกไม่สำเร็จ: ${save.why}`)}>
+          <i />
+          {save.state === "saved" ? "บันทึกแล้ว" : save.state === "saving" ? "กำลังบันทึก..." : "บันทึกไม่สำเร็จ (แตะเพื่อลองใหม่)"}
+        </button>
+        <div className="tb-right">
+          <button className="ghost-btn mono" onClick={() => setDrawer(true)} aria-label={`รายการหน้า ${nb.current + 1}/${n}`}>
+            <Icon name="pages" />{nb.current + 1}/{n}
+          </button>
+          {anchor("paper",
+            <button className="icon-btn" aria-label="พื้นหลังกระดาษ" onClick={() => setPop(pop === "paper" ? null : "paper")}><Icon name="paper" /></button>,
+            <div className="popover menu right" data-pop role="menu">
+              {(Object.keys(BG_LABEL) as Bg[]).map((b) => (
+                <button key={b} className="menu-item" aria-pressed={page.bg === b}
+                  onClick={() => { page.bg = b; setPop(null); changed(); }}>{BG_LABEL[b]}</button>
+              ))}
+            </div>,
+          )}
+          {anchor("more",
+            <button className="icon-btn" aria-label="เมนูเพิ่มเติม" onClick={() => setPop(pop === "more" ? null : "more")}><Icon name="more" /></button>,
+            <div className="popover menu right" data-pop role="menu">
+              <button className="menu-item" onClick={toggleTheme}>{theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}</button>
+              <button className="menu-item switch" role="switch" aria-checked={fingerDraw} onClick={() => setFingerDraw(!fingerDraw)}>
+                อนุญาตวาดด้วยนิ้ว <span className="track"><span /></span>
+              </button>
+              <button className="menu-item danger" onClick={() => { setPop(null); clearPage(); }}>ล้างเส้นทั้งหมดในหน้านี้</button>
+            </div>,
+          )}
+        </div>
+      </header>
+
+      <div className="toolbar" role="toolbar" aria-label="เครื่องมือเขียน">
+        <button className="icon-btn" aria-label="ย้อนกลับ (Undo)" disabled={!hh.undo.length} onClick={doUndo}><Icon name="undo" /></button>
+        <button className="icon-btn" aria-label="ทำซ้ำ (Redo)" disabled={!hh.redo.length} onClick={doRedo}><Icon name="redo" /></button>
+        <span className="sep" />
+        {(["pen", "hl", "eraser"] as Tool[]).map((t) => (
+          <span key={t} className="anchor" data-pop>
+            <button className="icon-btn" aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} onClick={() => pickTool(t)}><Icon name={t} /></button>
+            {pop === `size:${t}` && sizePop}
+          </span>
+        ))}
+        <span className="sep" />
+        {tool !== "eraser" && swatches.map((c) => (
+          <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
+            onClick={() => setColors({ ...colors, [tool]: c })}>
+            <i style={{ background: `var(${tool === "hl" ? "--hl" : "--ink"}-${c})` }} />
+          </button>
+        ))}
+        {anchor("size",
+          <button className="icon-btn" aria-label={`ขนาด ${sizes[tool]}px`} onClick={() => setPop(pop === "size" ? null : "size")}>
+            <span className={`size-dot ${tool}`} style={{
+              width: Math.min(sizes[tool], 22) + 4, height: Math.min(sizes[tool], 22) + 4,
+              background: tool === "eraser" ? undefined : `var(--${tool === "hl" ? "hl" : "ink"}-${colors[tool]})`,
+            }} />
+          </button>,
+          sizePop,
+        )}
+      </div>
+
+      <main className="viewport">
+        <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+          onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
+        <div className="corner">
+          <button className="pill mono" onClick={fitView} aria-label="รีเซ็ตซูม">{Math.round(view.current.zoom * 100)}%</button>
+          <div className="pill nav">
+            <button className="icon-btn" aria-label="หน้าก่อนหน้า" disabled={nb.current === 0} onClick={() => goPage(nb.current - 1)}><Icon name="left" /></button>
+            <button className="ghost-btn mono" onClick={() => setDrawer(true)}>{nb.current + 1} / {n}</button>
+            <button className="icon-btn" aria-label="หน้าถัดไป" disabled={nb.current === n - 1} onClick={() => goPage(nb.current + 1)}><Icon name="right" /></button>
+            <button className="icon-btn accent" aria-label="เพิ่มหน้าใหม่" onClick={addPage}><Icon name="plus" /></button>
+          </div>
+        </div>
+      </main>
+
+      {drawer && (
+        <div className="drawer-backdrop" onClick={() => setDrawer(false)}>
+          <aside className="drawer" onClick={(e) => e.stopPropagation()} aria-label="หน้าในสมุด">
+            <div className="drawer-head">
+              <strong>หน้า ({n})</strong>
+              <button className="icon-btn" aria-label="ปิด" onClick={() => setDrawer(false)}><Icon name="close" /></button>
+            </div>
+            <ol className="page-list">
+              {nb.pages.map((p, i) => (
+                <li key={i} className={i === nb.current ? "current" : undefined}>
+                  <button className="thumb-btn" onClick={() => goPage(i)} aria-label={`ไปหน้า ${i + 1}`}>
+                    <Thumb page={p} ver={`${ver}-${theme}`} />
+                    <span className="mono">{i + 1}</span>
+                  </button>
+                  {i === nb.current && (
+                    <button className="icon-btn danger" aria-label={`ลบหน้า ${i + 1}`} disabled={n === 1} onClick={deletePage}><Icon name="trash" /></button>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <button className="primary-btn" onClick={addPage}><Icon name="plus" />เพิ่มหน้าใหม่</button>
+          </aside>
+        </div>
+      )}
+
+      <dialog ref={dlg} className="confirm" onClose={() => setAsk(null)}>
+        <form method="dialog">
+          <p>{ask?.text}</p>
+          <div className="actions">
+            <button className="secondary-btn" value="cancel">ยกเลิก</button>
+            <button className="destructive-btn" value="ok" onClick={() => ask?.run()}>{ask?.ok}</button>
+          </div>
+        </form>
+      </dialog>
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+    </div>
+  );
+}
