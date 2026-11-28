@@ -1,4 +1,4 @@
-// Smoke test: drives the Editor in headless Chrome over CDP with real pen/touch input and saves screenshots.
+// Smoke test: drives the Library + Editor in headless Chrome over CDP with real pen/touch input and saves screenshots.
 // Usage: npm run dev (port 1420), then: node tests/editor-smoke.mjs docs/screenshots
 import { spawn } from "node:child_process";
 import { writeFileSync, mkdtempSync } from "node:fs";
@@ -51,6 +51,20 @@ try {
   };
   const reload = async () => { await send("Page.navigate", { url: URL }); await sleep(1500); };
   const strokes = async () => (await sleep(120), evaluate)("Number(document.querySelector('canvas').dataset.strokes)");
+  const typeInto = async (sel, text) => {
+    await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); el.focus(); el.select(); })()`);
+    await send("Input.insertText", { text });
+    await sleep(80);
+  };
+  const clickText = async (sel, text) => {
+    const ok = await evaluate(`(() => { const el = [...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => e.textContent.includes(${JSON.stringify(text)})); el?.click(); return !!el; })()`);
+    if (!ok) throw new Error(`no ${sel} with "${text}"`);
+    await sleep(250);
+  };
+  const cards = () => evaluate("[...document.querySelectorAll('.card h3')].map((h) => h.textContent)");
+  const openNb = (title) => clickText(".card h3", title);
+  const back = () => clickText(".topbar .ghost-btn", "ไลบรารี");
+  const saveBtnDisabled = () => evaluate("document.querySelector('dialog .primary-btn').disabled");
   const click = (label) => evaluate(`document.querySelector('[aria-label="${label}"]').click()`);
   // paper → screen mapping (mirrors fitView in App.tsx)
   const geo = () => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect();
@@ -92,10 +106,47 @@ try {
     await click("สีดำ");
   }
 
+  const shot = async (name) => writeFileSync(join(OUT, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+
   // ---- landscape 1180×820 ----
   await size(1180, 820);
   await reload();
-  check("starts empty", (await strokes()) === 0);
+  check("first run shows empty library", (await evaluate("document.querySelector('.empty')?.textContent ?? ''")).includes("ยังไม่มีสมุดโน้ต"));
+
+  // Migration: a PR #1 localStorage notebook moves into IndexedDB with its subject, strokes intact
+  await evaluate(`localStorage.setItem("cedt-notes:v1:sample", JSON.stringify({ v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 0,
+    pages: [{ bg: "ruled", strokes: [{ tool: "pen", color: "blue", size: 2.5, pts: [100, 300, 0.5, 400, 320, 0.8, 600, 300, 0.5] }] }] }))`);
+  await reload();
+  check("legacy notebook migrated", (await cards()).includes("สมุดตัวอย่าง"));
+  check("legacy subject created", (await evaluate("document.querySelector('.sidebar').textContent")).includes("Math II"));
+  check("legacy key removed after migration", (await evaluate("localStorage.getItem('cedt-notes:v1:sample')")) === null);
+  await openNb("สมุดตัวอย่าง");
+  check("migrated strokes intact", (await strokes()) === 1);
+  await back();
+
+  // AC-LIB-01/02: create subjects; blank names are rejected
+  await clickText(".add-subject", "เพิ่มวิชา");
+  check("subject save disabled when empty", await saveBtnDisabled());
+  await typeInto("dialog input", "   ");
+  check("subject save disabled for spaces", await saveBtnDisabled());
+  await typeInto("dialog input", "Signals & Systems");
+  await click("ส้ม");
+  await clickText("dialog .primary-btn", "บันทึก");
+  await clickText(".add-subject", "เพิ่มวิชา");
+  await typeInto("dialog input", "Discrete Math");
+  await click("เขียว");
+  await clickText("dialog .primary-btn", "บันทึก");
+  check("subjects in sidebar", (await evaluate("[...document.querySelectorAll('.side-item .name')].map((e) => e.textContent).join('|')")) === "สมุดทั้งหมด|Math II|Signals & Systems|Discrete Math");
+
+  // AC-LIB-04: new notebook in the selected subject with grid paper → opens the editor
+  await clickText(".side-item", "Math II");
+  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  check("notebook save disabled when empty", await saveBtnDisabled());
+  await typeInto("dialog input", "Week 05: Double Integrals");
+  check("default subject = filtered subject", (await evaluate("document.querySelector('dialog select').selectedOptions[0].textContent")) === "Math II");
+  await clickText("dialog .primary-btn", "สร้างสมุด");
+  check("new notebook opens editor", (await strokes()) === 0);
+  check("editor shows title + subject", (await evaluate("document.querySelector('.topbar').textContent")).includes("Week 05: Double IntegralsMath II"));
   await drawDemo();
   const drawn = await strokes();
   check("pen strokes drawn", drawn === 10, `(strokes=${drawn})`);
@@ -137,17 +188,19 @@ try {
   await sleep(1200);
   check("save pill = saved", (await evaluate("document.querySelector('.save-pill').textContent")) === "บันทึกแล้ว");
   await reload();
-  check("strokes persist after reload", (await strokes()) === drawn);
+  await openNb("Week 05");
+  check("strokes persist after reload (IndexedDB)", (await strokes()) === drawn);
   await sleep(300);
-  const shot = async (name) => writeFileSync(join(OUT, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
   await shot("editor-landscape.png");
 
   // AC-EDT-06 + AC-SAV-02: add page, draw, back immediately, reload
   await click("เพิ่มหน้าใหม่");
   check("page 2 empty", (await strokes()) === 0);
   await pen(cursive(110, 200, 300), await geo());
-  await evaluate("[...document.querySelectorAll('.ghost-btn')].find(b => b.textContent.includes('ไลบรารี')).click()");
+  await back();
+  check("back returns to library", (await cards()).length === 2);
   await reload();
+  await openNb("Week 05");
   check("flush on back keeps page-2 stroke", (await strokes()) === 1);
   await click("หน้าก่อนหน้า");
   check("page 1 intact", (await strokes()) === drawn);
@@ -166,8 +219,95 @@ try {
   await click("เพิ่มหน้าใหม่");
   await click("หน้าก่อนหน้า");
 
+  // Rename from the editor title
+  await click("แก้ไขชื่อสมุด Week 05: Double Integrals");
+  await typeInto("dialog input", "Week 05: Double Integrals & Polar");
+  await clickText("dialog .primary-btn", "บันทึก");
+  check("rename from editor updates title", (await evaluate("document.querySelector('.nb-title').textContent")) === "Week 05: Double Integrals & Polar");
+  await back();
+
+  // More notebooks for the library view
+  await clickText(".side-item", "Signals & Systems");
+  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  await typeInto("dialog input", "Fourier Series");
+  await clickText("dialog .primary-btn", "สร้างสมุด");
+  let g2 = await geo();
+  await click("สีน้ำเงิน");
+  await pen(range(120, (t) => [120 + t * 560, 300 - 90 * Math.sin(t * Math.PI * 6), 0.6]), g2);
+  await click("สีดำ");
+  await pen(cursive(120, 120, 320), g2);
+  await back();
+  await clickText(".side-item", "Math II");
+  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  await typeInto("dialog input", "Midterm review");
+  await clickText("dialog [role=radio]", "เส้นบรรทัด");
+  await clickText("dialog .primary-btn", "สร้างสมุด");
+  g2 = await geo();
+  for (const y of [160, 232, 304]) await pen(cursive(110, y, 400), g2);
+  await back();
+
+  // AC-LIB-04: rename from the card menu
+  await click("เมนูสมุด Midterm review");
+  await clickText(".popover .menu-item", "เปลี่ยนชื่อ");
+  await typeInto("dialog input", "โจทย์ทบทวน Midterm — Partial Derivatives");
+  await clickText("dialog .primary-btn", "บันทึก");
+  check("rename from card", (await cards()).includes("โจทย์ทบทวน Midterm — Partial Derivatives"));
+
+  // AC-LIB-05: filter + card info
+  check("Math II shows 3 notebooks", (await cards()).length === 3);
+  check("card shows pages + edited time", /2 หน้า.*แก้ไข/.test(await evaluate("[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Week 05')).textContent")));
+  await clickText(".side-item", "Discrete Math");
+  check("empty state for subject without notebooks", (await evaluate("document.querySelector('.empty').textContent")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"));
+
+  // AC-LIB-03: rename subject; delete subject → its notebooks move to ทั่วไป
+  await clickText(".side-item", "Signals & Systems");
+  await click("แก้ไขวิชา Signals & Systems");
+  await typeInto("dialog input", "Signals");
+  await clickText("dialog .primary-btn", "บันทึก");
+  check("subject renamed", (await evaluate("document.querySelector('.lib-top h1').textContent")).includes("Signals"));
+  await click("ลบวิชา Signals");
+  check("delete subject asks first", (await evaluate("document.querySelector('dialog p').textContent")).includes("ทั่วไป"));
+  await clickText("dialog .destructive-btn", "ลบวิชา");
+  await clickText(".side-item", "ทั่วไป");
+  check("notebook moved to ทั่วไป", (await cards()).includes("Fourier Series"));
+
+  // AC-LIB-04: delete notebook with confirm (cancel first)
+  await click("เมนูสมุด Fourier Series");
+  await clickText(".popover .menu-item", "ลบสมุด");
+  await clickText("dialog .secondary-btn", "ยกเลิก");
+  check("cancel keeps notebook", (await cards()).includes("Fourier Series"));
+  await click("เมนูสมุด Fourier Series");
+  await clickText(".popover .menu-item", "ลบสมุด");
+  await clickText("dialog .destructive-btn", "ลบสมุด");
+  await clickText(".side-item", "สมุดทั้งหมด");
+  check("notebook deleted", !(await cards()).includes("Fourier Series"));
+  await reload();
+  check("library persists after reload", JSON.stringify((await cards()).sort()) === JSON.stringify(["Week 05: Double Integrals & Polar", "สมุดตัวอย่าง", "โจทย์ทบทวน Midterm — Partial Derivatives"].sort()));
+
+  // Signals again (with a notebook) for the screenshots
+  await clickText(".add-subject", "เพิ่มวิชา");
+  await typeInto("dialog input", "Signals & Systems");
+  await click("ส้ม");
+  await clickText("dialog .primary-btn", "บันทึก");
+  await click("เมนูสมุด สมุดตัวอย่าง");
+  await clickText(".popover .menu-item", "เปลี่ยนชื่อ");
+  await evaluate(`(() => { const s = document.querySelector("dialog select"); s.value = [...s.options].find((o) => o.text === "Signals & Systems").value; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await clickText("dialog .primary-btn", "บันทึก");
+  await sleep(300);
+  await shot("library-landscape.png");
+  await clickText(".side-item", "Math II");
+  await shot("library-landscape-subject.png");
+
   // ---- portrait 820×1180 (light + dark) ----
   await size(820, 1180);
+  await clickText(".chip", "ทั้งหมด");
+  await shot("library-portrait.png");
+  await click("สลับเป็นธีมมืด");
+  await sleep(300);
+  await shot("library-portrait-dark.png");
+  await click("สลับเป็นธีมสว่าง");
+  await openNb("Week 05");
+  await click("หน้าก่อนหน้า").catch(() => {});
   await shot("editor-portrait.png");
   await click("เมนูเพิ่มเติม");
   await sleep(200);

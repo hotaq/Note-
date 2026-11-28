@@ -1,6 +1,6 @@
 // Run: npm test  (Node 24 runs TypeScript directly)
 import assert from "node:assert/strict";
-import { addPoint, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, type History, type Stroke } from "../src/ink.ts";
+import { addPoint, checkSubjects, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
 
 // AC-EDT-01: pressure changes width clearly
 assert.ok(penWidth(4, 0.9) > penWidth(4, 0.2) * 1.8);
@@ -27,7 +27,7 @@ assert.deepEqual(off.pts.slice(0, 2), [0, 1123]);
 assert.ok(onPaper(0, 0) && onPaper(794, 1123) && !onPaper(-1, 10) && !onPaper(10, 1124));
 
 // AC-EDT-04: draw 3, undo 2 → 1, redo 1 → 2, new stroke clears redo, erase can be undone
-const page = newNotebook().pages[0];
+const page = newNotebook("a", "A", null).pages[0];
 const h: History = { undo: [], redo: [] };
 for (const y of [100, 200, 300]) commit(page, h, [...page.strokes, line(y)]);
 undo(page, h);
@@ -43,11 +43,24 @@ undo(page, h);
 assert.equal(page.strokes.length, 3);
 
 // Saved data round-trips; junk is rejected instead of crashing
-const nb = newNotebook();
+const nb = newNotebook("n1", "Week 05", "s1", "ruled");
 nb.pages[0].strokes.push(line(50));
 assert.deepEqual(parseNotebook(JSON.stringify(nb)), nb);
 for (const junk of [null, "", "{", "[]", '{"v":1,"pages":[]}', '{"v":1,"pages":[{"bg":"x","strokes":[]}]}'])
   assert.equal(parseNotebook(junk), null);
 assert.equal(parseNotebook(JSON.stringify({ ...nb, current: 99 }))?.current, 0);
+
+// Legacy save (PR #1 format, no id/subjectId/updatedAt) is still readable for migration
+const legacy = parseNotebook(JSON.stringify({ v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 0, pages: nb.pages }));
+assert.equal(legacy?.id, "sample");
+assert.equal(legacy?.subjectId, null);
+assert.equal(legacy?.updatedAt, 0);
+assert.equal(legacy?.pages[0].strokes.length, 1);
+
+// AC-LIB-02: names must not be blank; length limits
+assert.ok(!validName("", 40) && !validName("   ", 40) && validName(" Math II ", 40));
+assert.ok(validName("x".repeat(60), 60) && !validName("x".repeat(61), 60));
+assert.deepEqual(checkSubjects([{ id: "s1", name: "Math II", color: "blue" }, { id: "s2", name: " ", color: "blue" }, { id: "s3", name: "X", color: "neon" }, null]).map((s) => s.id), ["s1"]);
+assert.deepEqual(checkSubjects("junk"), []);
 
 console.log("ink tests passed");

@@ -1,10 +1,12 @@
 // Pure notebook/ink logic (no DOM) — checked by tests/ink.test.ts
 export type Tool = "pen" | "hl" | "eraser";
 export type Bg = "blank" | "ruled" | "grid";
-// pts is flat [x, y, pressure, x, y, pressure, ...] in A4 paper units — compact for localStorage
+// pts is flat [x, y, pressure, x, y, pressure, ...] in A4 paper units — compact to store
 export type Stroke = { tool: "pen" | "hl"; color: string; size: number; pts: number[] };
 export type Page = { bg: Bg; strokes: Stroke[] };
-export type Notebook = { v: 1; title: string; subject: string; current: number; pages: Page[] };
+// subjectId null (or a deleted subject) = "ทั่วไป"
+export type Notebook = { v: 1; id: string; title: string; subjectId: string | null; updatedAt: number; current: number; pages: Page[] };
+export type Subject = { id: string; name: string; color: string };
 export type History = { undo: Stroke[][]; redo: Stroke[][] };
 
 export const PAGE_W = 794;
@@ -13,13 +15,18 @@ export const HL_ALPHA = 0.32;
 export const PEN_COLORS = ["primary", "blue", "red", "green", "purple"];
 export const HL_COLORS = ["yellow", "green", "pink", "cyan"];
 export const SIZES: Record<Tool, number[]> = { pen: [1.5, 2.5, 4, 6], hl: [12, 18, 26], eraser: [12, 24, 40] };
+export const SUBJECT_COLORS = ["blue", "orange", "pink", "green", "purple", "slate"];
 const BGS: Bg[] = ["blank", "ruled", "grid"];
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 export const penWidth = (base: number, p: number) => base * (0.45 + 0.95 * clamp(p, 0.05, 1));
 
 export const newPage = (bg: Bg): Page => ({ bg, strokes: [] });
-export const newNotebook = (): Notebook => ({ v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 0, pages: [newPage("grid")] });
+export const newNotebook = (id: string, title: string, subjectId: string | null, bg: Bg = "grid"): Notebook =>
+  ({ v: 1, id, title, subjectId, updatedAt: Date.now(), current: 0, pages: [newPage(bg)] });
+
+// Names are required, trimmed, 1..max characters (subject 40, notebook 60)
+export const validName = (s: string, max: number) => s.trim().length >= 1 && s.trim().length <= max;
 
 export const onPaper = (x: number, y: number) => x >= 0 && y >= 0 && x <= PAGE_W && y <= PAGE_H;
 
@@ -74,20 +81,34 @@ export function redo(page: Page, h: History) {
   return true;
 }
 
-// Validate saved data (localStorage is outside our control); null = unreadable.
+// Validate saved data (storage is outside our control); null = unreadable.
+// Older saves without id/subjectId/updatedAt get defaults so they can be migrated.
+export function checkNotebook(nb: any): Notebook | null {
+  if (nb?.v !== 1 || !Array.isArray(nb.pages) || !nb.pages.length) return null;
+  const ok = nb.pages.every(
+    (p: Page) => BGS.includes(p?.bg) && Array.isArray(p.strokes) &&
+      p.strokes.every((s) => (s?.tool === "pen" || s?.tool === "hl") && Array.isArray(s.pts) && s.pts.length >= 3),
+  );
+  if (!ok) return null;
+  return {
+    v: 1,
+    id: typeof nb.id === "string" && nb.id ? nb.id : "sample",
+    title: typeof nb.title === "string" && validName(nb.title, 60) ? nb.title.trim() : "สมุดตัวอย่าง",
+    subjectId: typeof nb.subjectId === "string" ? nb.subjectId : null,
+    updatedAt: Number.isFinite(nb.updatedAt) ? nb.updatedAt : 0,
+    current: clamp(Math.floor(Number(nb.current) || 0), 0, nb.pages.length - 1),
+    pages: nb.pages,
+  };
+}
 export function parseNotebook(raw: string | null): Notebook | null {
   if (!raw) return null;
   try {
-    const nb = JSON.parse(raw);
-    if (nb?.v !== 1 || !Array.isArray(nb.pages) || !nb.pages.length) return null;
-    const ok = nb.pages.every(
-      (p: Page) => BGS.includes(p?.bg) && Array.isArray(p.strokes) &&
-        p.strokes.every((s) => (s?.tool === "pen" || s?.tool === "hl") && Array.isArray(s.pts) && s.pts.length >= 3),
-    );
-    if (!ok) return null;
-    nb.current = clamp(Math.floor(Number(nb.current) || 0), 0, nb.pages.length - 1);
-    return nb;
+    return checkNotebook(JSON.parse(raw));
   } catch {
     return null;
   }
+}
+export function checkSubjects(list: any): Subject[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((s) => typeof s?.id === "string" && typeof s.name === "string" && validName(s.name, 40) && SUBJECT_COLORS.includes(s.color));
 }
