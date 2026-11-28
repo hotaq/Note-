@@ -126,8 +126,9 @@ function Thumb({ page, ver }: { page: Page; ver: string }) {
 
 type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
 type Ask = { text: string; ok: string; run: () => void };
-type Cur = { id: number | null; type: string; live: Stroke | null; before: Stroke[] | null; eraser: number[] | null };
-const IDLE: Cur = { id: null, type: "", live: null, before: null, eraser: null };
+// One gesture in progress; bound to the page it started on
+type Cur = { id: number | null; type: string; page: Page | null; live: Stroke | null; before: Stroke[] | null; eraser: number[] | null };
+const IDLE: Cur = { id: null, type: "", page: null, live: null, before: null, eraser: null };
 
 export default function App() {
   const [nb] = useState(loadNotebook); // mutable model; `bump` re-renders the chrome
@@ -158,11 +159,12 @@ export default function App() {
   const raf = useRef(0);
 
   const page = nb.pages[nb.current];
-  const h = () => {
-    let x = hist.current.get(page);
-    if (!x) hist.current.set(page, (x = { undo: [], redo: [] }));
+  const histOf = (p: Page) => {
+    let x = hist.current.get(p);
+    if (!x) hist.current.set(p, (x = { undo: [], redo: [] }));
     return x;
   };
+  const h = () => histOf(page);
 
   function render() {
     const c = canvas.current;
@@ -219,20 +221,25 @@ export default function App() {
   // ---- saving: debounce 800ms, flush on page switch / back / hide ----
   function flush() {
     clearTimeout(timer.current);
-    if (!dirty.current) return;
+    if (!dirty.current) return true;
     try {
       localStorage.setItem(KEY, JSON.stringify(nb));
       dirty.current = false;
       setSave({ state: "saved" });
+      return true;
     } catch (err) {
-      setSave({ state: "error", why: err instanceof Error ? err.message : String(err) });
+      const why = err instanceof DOMException && err.name === "QuotaExceededError"
+        ? `พื้นที่เก็บข้อมูลในเครื่องเต็ม (${err.message})`
+        : err instanceof Error ? err.message : String(err);
+      setSave({ state: "error", why });
+      return false;
     }
   }
   function changed(now = false) {
     dirty.current = true;
     bump();
     draw();
-    if (now) return flush();
+    if (now) return void flush();
     setSave({ state: "saving" });
     clearTimeout(timer.current);
     timer.current = window.setTimeout(flush, 800);
@@ -250,42 +257,43 @@ export default function App() {
   function capture(id: number) {
     try { canvas.current!.setPointerCapture(id); } catch { /* synthetic events have no capturable pointer */ }
   }
-  function eraseAt(x: number, y: number) {
-    const r = sizes.eraser;
-    cur.current.eraser = [x, y, r];
-    if (page.strokes.some((s) => ink.hits(s, x, y, r))) page.strokes = page.strokes.filter((s) => !ink.hits(s, x, y, r));
-  }
   function addSample(e: PointerEvent) {
-    const [x, y] = toPaper(local(e));
-    if (tool === "eraser") eraseAt(x, y);
-    else ink.addPoint(cur.current.live!, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+    const c = cur.current, [x, y] = toPaper(local(e));
+    if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+    const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
+    c.eraser = [x, y, r];
+    p.strokes = ink.eraseAlong(p.strokes, px, py, x, y, r);
   }
   function startDraw(e: RPointerEvent) {
     e.preventDefault();
+    if (cur.current.id !== null) endDraw(); // a new pointer finishes the previous gesture
+    const [x, y] = toPaper(local(e));
+    if (tool !== "eraser" && !ink.onPaper(x, y)) return draw(); // ink starts only on the sheet
     capture(e.pointerId);
-    const c = cur.current;
-    c.id = e.pointerId;
-    c.type = e.pointerType;
-    if (tool === "eraser") c.before = page.strokes;
-    else c.live = { tool, color: colors[tool], size: sizes[tool], pts: [] };
+    cur.current = {
+      ...IDLE, id: e.pointerId, type: e.pointerType, page,
+      before: tool === "eraser" ? page.strokes : null,
+      live: tool === "eraser" ? null : { tool, color: colors[tool], size: sizes[tool], pts: [] },
+    };
     addSample(e.nativeEvent);
     draw();
   }
   function endDraw() {
-    const c = cur.current, hh = h();
-    let didChange = false;
-    if (c.live) {
-      ink.commit(page, hh, [...page.strokes, c.live]);
-      didChange = true;
-    } else if (c.before && c.before !== page.strokes) {
-      const after = page.strokes;
-      page.strokes = c.before;
-      ink.commit(page, hh, after); // whole eraser drag = one undo step
-      didChange = true;
-    }
+    const c = cur.current, p = c.page;
     cur.current = { ...IDLE };
-    if (didChange) changed();
-    else draw();
+    if (p && c.live) ink.commit(p, histOf(p), [...p.strokes, c.live]);
+    else if (p && c.before && c.before !== p.strokes) {
+      const after = p.strokes;
+      p.strokes = c.before;
+      ink.commit(p, histOf(p), after); // whole eraser drag = one undo step
+    } else return draw();
+    changed();
+  }
+  function cancelDraw() {
+    const c = cur.current;
+    if (c.page && c.before) c.page.strokes = c.before; // undo a half-done erase
+    cur.current = { ...IDLE };
+    draw();
   }
 
   function onDown(e: RPointerEvent) {
@@ -296,10 +304,7 @@ export default function App() {
       if (e.width > 30 || e.height > 30) return; // palm-sized contact
       capture(e.pointerId);
       touches.current.set(e.pointerId, (([x, y]) => ({ x, y }))(local(e)));
-      if (touches.current.size === 2 && cur.current.type === "touch") {
-        cur.current = { ...IDLE }; // second finger turns a finger stroke into a pinch
-        draw();
-      }
+      if (touches.current.size === 2 && cur.current.type === "touch") cancelDraw(); // second finger: pinch instead
       if (touches.current.size === 1 && fingerDraw) startDraw(e);
       return;
     }
@@ -360,6 +365,7 @@ export default function App() {
   const doUndo = () => ink.undo(page, h()) && changed();
   const doRedo = () => ink.redo(page, h()) && changed();
   const goPage = (i: number) => {
+    if (cur.current.id !== null) endDraw(); // finish ink on the page it was drawn on
     nb.current = ink.clamp(i, 0, nb.pages.length - 1);
     changed(true);
   };
@@ -486,7 +492,7 @@ export default function App() {
           <span className="badge"><i />{nb.subject}</span>
         </div>
         <button className={`save-pill ${save.state}`} role="status" aria-live="polite"
-          title={save.why} onClick={() => save.state === "error" && flush()}>
+          title={save.why} onClick={() => save.state === "error" && !flush() && setToast(`บันทึกไม่สำเร็จ: ${save.why}`)}>
           <i />
           {save.state === "saved" ? "บันทึกแล้ว" : save.state === "saving" ? "กำลังบันทึก..." : "บันทึกไม่สำเร็จ (แตะเพื่อลองใหม่)"}
         </button>
@@ -539,7 +545,10 @@ export default function App() {
         ))}
         {anchor("size",
           <button className="icon-btn" aria-label={`ขนาด ${sizes[tool]}px`} onClick={() => setPop(pop === "size" ? null : "size")}>
-            <span className="size-dot" style={{ width: Math.min(sizes[tool], 22) + 4, height: Math.min(sizes[tool], 22) + 4 }} />
+            <span className={`size-dot ${tool}`} style={{
+              width: Math.min(sizes[tool], 22) + 4, height: Math.min(sizes[tool], 22) + 4,
+              background: tool === "eraser" ? undefined : `var(--${tool === "hl" ? "hl" : "ink"}-${colors[tool]})`,
+            }} />
           </button>,
           sizePop,
         )}

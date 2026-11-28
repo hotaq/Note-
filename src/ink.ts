@@ -21,8 +21,12 @@ export const penWidth = (base: number, p: number) => base * (0.45 + 0.95 * clamp
 export const newPage = (bg: Bg): Page => ({ bg, strokes: [] });
 export const newNotebook = (): Notebook => ({ v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 0, pages: [newPage("grid")] });
 
+export const onPaper = (x: number, y: number) => x >= 0 && y >= 0 && x <= PAGE_W && y <= PAGE_H;
+
+// Points are clamped to the page so ink never leaves the A4 sheet (PDF export)
 export function addPoint(s: Stroke, x: number, y: number, p: number) {
-  s.pts.push(Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(p * 100) / 100);
+  const r1 = (v: number) => Math.round(v * 10) / 10;
+  s.pts.push(r1(clamp(x, 0, PAGE_W)), r1(clamp(y, 0, PAGE_H)), Math.round(p * 100) / 100);
 }
 
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -37,6 +41,16 @@ export function hits(s: Stroke, x: number, y: number, r: number) {
   if (p.length === 3) return Math.hypot(p[0] - x, p[1] - y) <= reach;
   for (let i = 3; i < p.length; i += 3) if (segDist(x, y, p[i - 3], p[i - 2], p[i], p[i + 1]) <= reach) return true;
   return false;
+}
+
+// Strokes left after the eraser moves from (x0, y0) to (x1, y1); sampled every r/2 so fast moves don't skip strokes
+export function eraseAlong(strokes: Stroke[], x0: number, y0: number, x1: number, y1: number, r: number) {
+  const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (r / 2)));
+  const hit = (s: Stroke) => {
+    for (let i = 0; i <= steps; i++) if (hits(s, x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps, r)) return true;
+    return false;
+  };
+  return strokes.some(hit) ? strokes.filter((s) => !hit(s)) : strokes;
 }
 
 // Undo history keeps snapshots of page.strokes; snapshots share stroke objects so they are cheap.

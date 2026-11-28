@@ -1,6 +1,6 @@
 // Run: npm test  (Node 24 runs TypeScript directly)
 import assert from "node:assert/strict";
-import { addPoint, commit, hits, newNotebook, parseNotebook, penWidth, redo, undo, type History, type Stroke } from "../src/ink.ts";
+import { addPoint, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, type History, type Stroke } from "../src/ink.ts";
 
 // AC-EDT-01: pressure changes width clearly
 assert.ok(penWidth(4, 0.9) > penWidth(4, 0.2) * 1.8);
@@ -14,6 +14,17 @@ const line = (y: number): Stroke => {
 };
 assert.ok(hits(line(100), 200, 105, 12));
 assert.ok(!hits(line(100), 200, 140, 12));
+
+// BUG-4: one fast eraser move across a stroke still erases it; untouched strokes survive (same array when nothing hit)
+const three = [line(200), line(350), line(500)];
+assert.deepEqual(eraseAlong(three, 200, 120, 200, 280, 12), [three[1], three[2]]);
+assert.equal(eraseAlong(three, 200, 600, 200, 700, 12), three);
+
+// BUG-3: points are clamped to the A4 page
+const off: Stroke = { tool: "pen", color: "primary", size: 2.5, pts: [] };
+addPoint(off, -100, 2000, 0.5);
+assert.deepEqual(off.pts.slice(0, 2), [0, 1123]);
+assert.ok(onPaper(0, 0) && onPaper(794, 1123) && !onPaper(-1, 10) && !onPaper(10, 1124));
 
 // AC-EDT-04: draw 3, undo 2 → 1, redo 1 → 2, new stroke clears redo, erase can be undone
 const page = newNotebook().pages[0];

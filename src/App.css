@@ -69,6 +69,8 @@ button:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2
 .swatch i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--border-strong); transition: all var(--dur-fast); }
 .swatch[aria-pressed="true"] i { width: 28px; height: 28px; box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--color-accent); }
 .size-dot { display: block; border-radius: 50%; background: currentColor; }
+.size-dot.hl { opacity: 0.6; }
+.size-dot.eraser { background: transparent; border: 1.5px dashed currentColor; }
 
 @media (min-width: 900px) {
   /* landscape: floating pill under the top bar */
