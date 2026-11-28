@@ -74,8 +74,8 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
   const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
-  // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file)
-  const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\.{2,}/g, "_").replace(/^[.\s]+/, "");
+  // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file), no trailing dot before ".pdf"
+  const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\.{2,}/g, "_").replace(/^[.\s]+|[.\s]+$/g, ""); // "สรุป." must not become "สรุป..pdf"
   const ok = ink.validName(file, 80) && !progress;
   const toggle = (label: string, on: boolean, set: (v: boolean) => void) => (
     <button type="button" className="menu-item switch" role="switch" aria-checked={on} disabled={!!progress} onClick={() => set(!on)}>
