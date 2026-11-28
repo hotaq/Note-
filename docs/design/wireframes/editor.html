@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>CEDT Notes — Wireframe: หน้าเขียน (Editor)</title>
+  <style>
+    :root {
+      --color-accent: #2563eb;
+      --color-accent-soft: rgba(37, 99, 235, 0.12);
+      --color-accent-contrast: #ffffff;
+      --color-success: #16a34a;
+      --color-success-soft: rgba(22, 163, 74, 0.12);
+
+      --bg-app: #f5f5f7;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: rgba(255, 255, 255, 0.90);
+      --bg-surface-hover: #f0f2f5;
+      --bg-canvas-backdrop: #e5e7ec;
+
+      --paper-bg: #fffefb;
+      --paper-shadow: 0 4px 20px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.05);
+      --paper-rule-line: #d8e1ec;
+      --paper-margin-line: #f3c4c4;
+      --paper-grid-line: #e2e7ef;
+      --paper-grid-major: #cbd5e1;
+
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-tertiary: #848d9c;
+      --border-subtle: rgba(15, 23, 42, 0.09);
+      --border-strong: rgba(15, 23, 42, 0.18);
+
+      --ink-primary: #1a1d24;
+      --ink-blue: #1d4ed8;
+      --ink-red: #dc2626;
+      --ink-green: #15803d;
+      --ink-purple: #7c3aed;
+
+      --hl-yellow: #facc15;
+      --hl-cyan: #38bdf8;
+      --subject-blue: #2563eb;
+      --subject-orange: #ea580c;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Helvetica Neue", "Noto Sans Thai", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 9999px;
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.12);
+      --touch-min: 44px;
+    }
+
+    [data-theme="dark"] {
+      --color-accent: #60a5fa;
+      --color-accent-soft: rgba(96, 165, 250, 0.18);
+      --color-accent-contrast: #0b1120;
+      --color-success: #4ade80;
+      --color-success-soft: rgba(74, 222, 128, 0.16);
+
+      --bg-app: #0f1117;
+      --bg-surface: #1d212d;
+      --bg-surface-elevated: rgba(29, 33, 45, 0.92);
+      --bg-surface-hover: #262b3a;
+      --bg-canvas-backdrop: #0b0d13;
+
+      --paper-bg: #1c1e26;
+      --paper-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      --paper-rule-line: #2c3140;
+      --paper-margin-line: #5b313a;
+      --paper-grid-line: #272b38;
+      --paper-grid-major: #373d50;
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #a1a8b8;
+      --text-tertiary: #6d7588;
+      --border-subtle: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+
+      --ink-primary: #f1f3f7;
+      --ink-blue: #60a5fa;
+      --ink-red: #f87171;
+      --ink-green: #4ade80;
+      --ink-purple: #c084fc;
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background: var(--bg-canvas-backdrop);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .editor-shell {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100%;
+      position: relative;
+    }
+
+    /* ===== Top Navigation Bar ===== */
+    .topbar {
+      height: 54px;
+      padding: 0 12px;
+      background: var(--bg-surface-elevated);
+      backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      z-index: 30;
+      flex-shrink: 0;
+    }
+    .top-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .doc-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 4px; }
+    .doc-title {
+      font-size: 16px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 300px;
+    }
+    .subject-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--bg-surface-hover);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .subject-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--subject-blue); }
+
+    .save-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--color-success);
+      background: var(--color-success-soft);
+      white-space: nowrap;
+    }
+    .save-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--color-success); }
+
+    /* ===== Icon & Tool Buttons (>= 44x44) ===== */
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: var(--touch-min);
+      height: var(--touch-min);
+      padding: 0 10px;
+      border-radius: var(--radius-sm);
+      border: 1.5px solid transparent;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .icon-btn:hover { background: var(--bg-surface-hover); }
+    .icon-btn.is-active {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+      border-color: var(--color-accent);
+    }
+    .icon-btn:disabled { opacity: 0.35; cursor: default; }
+
+    /* ===== Floating Drawing Toolbar (Landscape) ===== */
+    .toolbar-wrap {
+      position: absolute;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+    }
+    .toolbar {
+      height: 56px;
+      padding: 6px 10px;
+      background: var(--bg-surface-elevated);
+      backdrop-filter: blur(16px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-md);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .divider {
+      width: 1px;
+      height: 28px;
+      background: var(--border-subtle);
+      margin: 0 6px;
+      flex-shrink: 0;
+    }
+
+    .swatch-btn {
+      width: var(--touch-min);
+      height: var(--touch-min);
+      border: none;
+      background: transparent;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      border-radius: var(--radius-sm);
+    }
+    .swatch-dot {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 1.5px solid var(--border-strong);
+      display: block;
+    }
+    .swatch-btn.is-active .swatch-dot {
+      width: 26px;
+      height: 26px;
+      box-shadow: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--color-accent);
+      border-color: transparent;
+    }
+
+    .size-btn {
+      width: var(--touch-min);
+      height: var(--touch-min);
+      border: 1px solid var(--border-subtle);
+      background: var(--bg-surface-hover);
+      border-radius: var(--radius-sm);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .size-preview {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ink-primary);
+    }
+
+    /* ===== Canvas Stage ===== */
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 74px 24px 24px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .paper {
+      height: calc(100vh - 156px);
+      width: auto;
+      max-width: 100%;
+      aspect-ratio: 794 / 1123;
+      background: var(--paper-bg);
+      box-shadow: var(--paper-shadow);
+      border-radius: 4px;
+      position: relative;
+      overflow: hidden;
+    }
+    .paper svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* ===== Floating Bottom Controls ===== */
+    .bottom-left-badge {
+      position: absolute;
+      left: 18px;
+      bottom: 18px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 8px 13px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface-elevated);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      z-index: 20;
+    }
+
+    .bottom-right-controls {
+      position: absolute;
+      right: 18px;
+      bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      z-index: 20;
+    }
+    .floating-pill {
+      display: inline-flex;
+      align-items: center;
+      background: var(--bg-surface-elevated);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-pill);
+      box-shadow: var(--shadow-md);
+      padding: 2px 4px;
+      gap: 2px;
+    }
+    .mono-val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-primary);
+      padding: 0 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ===== Portrait Responsive (< 900px) ===== */
+    @media (max-width: 899px) {
+      .doc-title { max-width: 180px; font-size: 15px; }
+      .subject-pill { display: none; }
+      .btn-label-landscape { display: none; }
+
+      .toolbar-wrap {
+        position: static;
+        transform: none;
+        width: 100%;
+      }
+      .toolbar {
+        border-radius: 0;
+        border-left: none;
+        border-right: none;
+        border-top: none;
+        box-shadow: none;
+        justify-content: space-between;
+        padding: 6px 12px;
+        width: 100%;
+      }
+      .swatch-extra { display: none; }
+      .stage {
+        padding: 16px 16px 82px;
+        align-items: center;
+      }
+      .paper {
+        width: min(700px, 100%);
+        height: auto;
+        max-height: calc(100vh - 208px);
+      }
+      .bottom-left-badge { bottom: 16px; left: 16px; }
+      .bottom-right-controls { bottom: 16px; right: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="editor-shell">
+    <!-- ===== Top Navigation Bar ===== -->
+    <header class="topbar">
+      <div class="top-group">
+        <button class="icon-btn" aria-label="กลับหน้าไลบรารี">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          <span class="btn-label-landscape">ไลบรารี</span>
+        </button>
+        <div class="doc-title-wrap">
+          <span class="doc-title" id="docTitle">Week 05: Double Integrals &amp; Polar</span>
+          <span class="subject-pill"><span class="subject-dot" id="subDot"></span><span id="subName">Math II</span></span>
+        </div>
+      </div>
+
+      <div class="save-pill" role="status">
+        <span class="save-dot"></span>
+        <span>บันทึกแล้ว</span>
+      </div>
+
+      <div class="top-group">
+        <button class="icon-btn" aria-label="รายการหน้าทั้งหมด" title="รายการหน้า">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="btn-label-landscape mono-val" style="padding:0 2px;">3/12</span>
+        </button>
+        <button class="icon-btn" id="paperBtn" aria-label="พื้นหลังกระดาษ" title="เปลี่ยนพื้นหลัง เปล่า/เส้น/ตาราง">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+        </button>
+        <button class="icon-btn" aria-label="ส่งออก PDF" title="ส่งออก PDF">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span class="btn-label-landscape">PDF</span>
+        </button>
+        <button class="icon-btn" id="themeBtn" aria-label="สลับธีม" title="สลับ Light/Dark">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <button class="icon-btn" aria-label="เมนูเพิ่มเติม" title="เพิ่มเติม">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- ===== Drawing Toolbar ===== -->
+    <div class="toolbar-wrap">
+      <div class="toolbar" role="toolbar" aria-label="เครื่องมือวาด">
+        <button class="icon-btn" aria-label="ย้อนกลับ Undo" title="Undo">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+        </button>
+        <button class="icon-btn" aria-label="ทำซ้ำ Redo" title="Redo" disabled>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg>
+        </button>
+
+        <div class="divider"></div>
+
+        <button class="icon-btn is-active" aria-label="ปากกา" aria-pressed="true" title="ปากกา (รองรับแรงกด)">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        </button>
+        <button class="icon-btn" aria-label="ไฮไลต์" aria-pressed="false" title="ไฮไลต์">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>
+        </button>
+        <button class="icon-btn" aria-label="ยางลบ" aria-pressed="false" title="ยางลบ">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/></svg>
+        </button>
+
+        <div class="divider"></div>
+
+        <button class="swatch-btn is-active" aria-label="สีดำ/ขาวอัตโนมัติ"><span class="swatch-dot" style="background: var(--ink-primary)"></span></button>
+        <button class="swatch-btn" aria-label="สีน้ำเงิน"><span class="swatch-dot" style="background: var(--ink-blue)"></span></button>
+        <button class="swatch-btn" aria-label="สีแดง"><span class="swatch-dot" style="background: var(--ink-red)"></span></button>
+        <button class="swatch-btn swatch-extra" aria-label="สีเขียว"><span class="swatch-dot" style="background: var(--ink-green)"></span></button>
+        <button class="swatch-btn swatch-extra" aria-label="สีม่วง"><span class="swatch-dot" style="background: var(--ink-purple)"></span></button>
+
+        <div class="divider"></div>
+
+        <button class="size-btn" aria-label="ขนาดเส้น 2.5px" title="ขนาดเส้น 2.5px">
+          <span class="size-preview"></span>
+        </button>
+      </div>
+    </div>
+
+    <!-- ===== Paper Canvas Viewport ===== -->
+    <main class="stage">
+      <div class="paper" aria-label="กระดาษจดโน้ต A4">
+        <svg viewBox="0 0 794 1123" xmlns="http://www.w3.org/2000/svg" id="paperSvg">
+          <defs>
+            <pattern id="gridMinor" width="24" height="24" patternUnits="userSpaceOnUse">
+              <path d="M 24 0 L 0 0 0 24" fill="none" stroke="var(--paper-grid-line)" stroke-width="1"/>
+            </pattern>
+            <pattern id="gridMajor" width="120" height="120" patternUnits="userSpaceOnUse">
+              <rect width="120" height="120" fill="url(#gridMinor)"/>
+              <path d="M 120 0 L 0 0 0 120" fill="none" stroke="var(--paper-grid-major)" stroke-width="1.3"/>
+            </pattern>
+            <pattern id="ruledLines" width="794" height="36" patternUnits="userSpaceOnUse" patternTransform="translate(0,88)">
+              <line x1="0" y1="36" x2="794" y2="36" stroke="var(--paper-rule-line)" stroke-width="1.2"/>
+            </pattern>
+          </defs>
+
+          <!-- Background Template Layer -->
+          <rect id="bgGrid" width="794" height="1123" fill="url(#gridMajor)"/>
+          <g id="bgRuled" style="display:none;">
+            <rect y="88" width="794" height="1035" fill="url(#ruledLines)"/>
+            <line x1="76" y1="0" x2="76" y2="1123" stroke="var(--paper-margin-line)" stroke-width="1.5"/>
+          </g>
+
+          <!-- Sample Lecture Strokes (Math II) -->
+          <g id="strokesMath">
+            <!-- Highlighter -->
+            <rect x="64" y="60" width="446" height="32" rx="8" fill="var(--hl-yellow)" opacity="0.34"/>
+            <rect x="64" y="334" width="380" height="28" rx="6" fill="var(--hl-cyan)" opacity="0.28"/>
+
+            <!-- Header Handwriting -->
+            <text x="72" y="84" font-size="25" font-weight="700" fill="var(--ink-primary)">Math II — Week 05: Double Integrals</text>
+            <text x="728" y="84" font-size="17" text-anchor="end" fill="var(--text-secondary)">29 พ.ย. 2026</text>
+
+            <!-- Formula Block -->
+            <text x="72" y="152" font-size="22" font-weight="600" fill="var(--ink-blue)">1. การเปลี่ยนพิกัดฉาก → พิกัดเชิงขั้ว (Polar Coordinates)</text>
+            <text x="96" y="200" font-size="21" fill="var(--ink-primary)">x = r cos θ ,   y = r sin θ ,   x² + y² = r²</text>
+            <rect x="92" y="224" width="590" height="52" rx="10" fill="none" stroke="var(--ink-red)" stroke-width="2.4"/>
+            <text x="114" y="257" font-size="22" font-weight="700" fill="var(--ink-red)">∬_R f(x, y) dA  =  ∬ f(r cosθ, r sinθ) · r dr dθ</text>
+            <text x="480" y="302" font-size="17" font-weight="600" fill="var(--ink-red)">↑ อย่าลืมตัวคูณ Jacobian r !</text>
+
+            <!-- Example Problem -->
+            <text x="72" y="356" font-size="21" font-weight="600" fill="var(--ink-primary)">ตัวอย่าง: จงหาค่า  ∬_D (x² + y²) dA  เมื่อ D: x² + y² ≤ 4, y ≥ 0</text>
+
+            <!-- Coordinate Sketch -->
+            <g transform="translate(565, 510)">
+              <line x1="-130" y1="60" x2="150" y2="60" stroke="var(--ink-primary)" stroke-width="2"/>
+              <line x1="0" y1="130" x2="0" y2="-110" stroke="var(--ink-primary)" stroke-width="2"/>
+              <path d="M-96 60 A96 96 0 0 1 96 60 Z" fill="var(--hl-cyan)" opacity="0.28" stroke="var(--ink-blue)" stroke-width="3"/>
+              <text x="96" y="84" font-size="18" fill="var(--ink-blue)">r = 2</text>
+              <text x="142" y="52" font-size="18" fill="var(--ink-primary)">x</text>
+              <text x="12" y="-96" font-size="18" fill="var(--ink-primary)">y</text>
+              <text x="-76" y="20" font-size="17" fill="var(--ink-blue)">0 ≤ θ ≤ π</text>
+            </g>
+
+            <!-- Steps -->
+            <text x="96" y="420" font-size="21" fill="var(--ink-primary)">ขอบเขต:   0 ≤ r ≤ 2 ,   0 ≤ θ ≤ π</text>
+            <text x="96" y="476" font-size="22" fill="var(--ink-primary)">I = ∫₀^π  ∫₀² (r²) · r dr dθ</text>
+            <text x="122" y="532" font-size="22" fill="var(--ink-primary)">= ∫₀^π  [ r⁴ / 4 ]₀² dθ</text>
+            <text x="122" y="588" font-size="22" fill="var(--ink-primary)">= ∫₀^π  4 dθ  =</text>
+            <rect x="284" y="560" width="60" height="38" rx="8" fill="none" stroke="var(--ink-green)" stroke-width="2.6"/>
+            <text x="314" y="587" font-size="22" font-weight="700" text-anchor="middle" fill="var(--ink-primary)">4π</text>
+            <text x="358" y="587" font-size="19" font-weight="600" fill="var(--ink-green)">✓ คำตอบ</text>
+
+            <!-- Pressure-varied Pen Stroke Demo -->
+            <text x="72" y="684" font-size="20" font-weight="600" fill="var(--ink-purple)">หมายเหตุ (Signal &amp; Math เชื่อมกัน):</text>
+            <text x="96" y="728" font-size="20" fill="var(--ink-primary)">• ใช้รูปแบบเดียวกันตอนหาพลังงานของสัญญาณ 2D / Gaussian integral</text>
+            <path d="M96 780 C160 762, 230 798, 310 778 C390 758, 460 790, 560 772" fill="none" stroke="var(--ink-blue)" stroke-width="3.2" stroke-linecap="round"/>
+            <path d="M96 812 C170 804, 240 820, 340 810" fill="none" stroke="var(--ink-primary)" stroke-width="1.6" stroke-linecap="round"/>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Palm Rejection Active Pill -->
+      <div class="bottom-left-badge" aria-label="สถานะการรับปากกา">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--color-accent)" stroke-width="2" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        <span>Apple Pencil · 1 นิ้วเลื่อน / 2 นิ้วซูม</span>
+      </div>
+
+      <!-- Floating Zoom & Page Navigation -->
+      <div class="bottom-right-controls">
+        <div class="floating-pill">
+          <button class="icon-btn" style="padding:0 12px;" aria-label="รีเซ็ตซูม 100%" title="แตะเพื่อรีเซ็ตซูม">
+            <span class="mono-val" style="padding:0;">100%</span>
+          </button>
+        </div>
+
+        <div class="floating-pill" role="navigation" aria-label="เปลี่ยนหน้า">
+          <button class="icon-btn" style="padding:0; width:44px;" aria-label="หน้าก่อนหน้า">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span class="mono-val">3 / 12</span>
+          <button class="icon-btn" style="padding:0; width:44px;" aria-label="หน้าถัดไป">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button class="icon-btn" style="padding:0; width:44px; color:var(--color-accent);" aria-label="เพิ่มหน้าใหม่" title="เพิ่มหน้าใหม่">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const params = new URLSearchParams(location.search);
+    if (params.get('theme') === 'dark') root.setAttribute('data-theme', 'dark');
+
+    const bgGrid = document.getElementById('bgGrid');
+    const bgRuled = document.getElementById('bgRuled');
+    const modes = ['grid', 'ruled', 'blank'];
+    let paperIdx = Math.max(0, modes.indexOf(params.get('paper') || 'grid'));
+
+    function applyPaper() {
+      const m = modes[paperIdx];
+      bgGrid.style.display = m === 'grid' ? '' : 'none';
+      bgRuled.style.display = m === 'ruled' ? '' : 'none';
+    }
+    applyPaper();
+
+    document.getElementById('paperBtn')?.addEventListener('click', () => {
+      paperIdx = (paperIdx + 1) % modes.length;
+      applyPaper();
+    });
+
+    document.getElementById('themeBtn')?.addEventListener('click', () => {
+      root.setAttribute('data-theme', root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>
