@@ -452,6 +452,83 @@ try {
     check("BUG-3 no ink stored outside paper x=0..794", xs.every((x) => x >= 0 && x <= 794), `strokes=${n}, stored x=${xs.join()}`);
   });
 
+  // ---- regressions around the BUG-1..4 fixes ----
+  await section("autosave fires during a cancelled finger erase", async () => {
+    await pen(line(100, 200, 600, 200)); await pen(line(100, 500, 600, 500));
+    await toggleFinger(); await click("ยางลบ"); await waitSaved();
+    const g = await geo(), a = at(g, [300, 200]), b = at(g, [300, 500]);
+    await touch("touchStart", [[a.x, a.y, 1]]); await touch("touchEnd", []); // erase A: starts the 800ms save timer
+    await touch("touchStart", [[b.x, b.y, 1]]); // erase B, finger still down
+    await sleep(1100); // timer fires mid-gesture
+    await touch("touchStart", [[b.x, b.y, 1], [b.x + 150, b.y, 2]]); // pinch: erase of B is cancelled
+    await touch("touchEnd", []); await sleep(1200);
+    const screen = await strokes(), stored = (await saved()).pages[0].strokes.map((k) => k.pts[1]);
+    await shot("qa-pr1-r2-bug6-before-reload.png");
+    await reload();
+    const after = await strokes();
+    await shot("qa-pr1-r2-bug6-after-reload.png");
+    check("BUG-6 line restored by cancel is also saved", screen === 1 && stored.includes(500) && after === 1,
+      `screen=${screen} stroke(s), saved lines y=[${stored}], after reload=${after}`);
+  });
+
+  await section("pen interrupts a finger erase", async () => {
+    await pen(line(100, 200, 600, 200)); await pen(line(100, 500, 600, 500));
+    await toggleFinger(); await click("ยางลบ");
+    const g = await geo(), a = at(g, [300, 200]);
+    await touch("touchStart", [[a.x, a.y, 1]]);
+    await pen([[700, 900], [710, 910]]);
+    await touch("touchEnd", []); await sleep(150);
+    const left = await strokes();
+    await click("ย้อนกลับ (Undo)");
+    check("finger erase interrupted by pen is undoable", left === 1 && (await strokes()) === 2, `after=${left}, after undo=${await strokes()}`);
+  });
+
+  await section("add page while pen is down", async () => {
+    const g = await geo();
+    await penEvt("mousePressed", at(g, [100, 200]), 0.5);
+    await penEvt("mouseMoved", at(g, [300, 200]), 0.5);
+    await tapMidStroke(g, "เพิ่มหน้าใหม่");
+    await penEvt("mouseMoved", at(g, [400, 200]), 0.5);
+    await penEvt("mouseReleased", at(g, [400, 200]), 0, 0);
+    await sleep(1100);
+    const per = (await saved()).pages.map((p) => p.strokes.length).join();
+    check("'+' mid-stroke keeps ink on page 1, page 2 empty", per === "1,0" && (await strokes()) === 0, `per page=${per}`);
+  });
+
+  await section("stroke leaving the paper", async () => {
+    await pen(line(100, 300, -100, 300));
+    await pen(line(700, 900, 900, 1200));
+    await waitSaved();
+    const pts = (await saved()).pages[0].strokes.flatMap((k) => k.pts);
+    const ok = pts.every((v, i) => i % 3 === 2 || (v >= 0 && v <= (i % 3 ? 1123 : 794)));
+    check("drag off the sheet is clamped to the page", (await strokes()) === 2 && ok);
+    await shot("qa-pr1-r2-clamped.png");
+  });
+
+  await section("palm while the pen rests off the paper", async () => {
+    const g = await geo();
+    await penEvt("mousePressed", at(g, [-60, 300]), 0.5);
+    await finger([700, 600], [760, 670]);
+    await penEvt("mouseReleased", at(g, [-60, 300]), 0, 0); await sleep(150);
+    await pen([[300, 300], [301, 300]]); await waitSaved();
+    const [x, y] = (await saved()).pages[0].strokes[0].pts;
+    check("BUG-7 touch is ignored while pen is down off the sheet", Math.abs(x - 300) < 2 && Math.abs(y - 300) < 2,
+      `paper moved ${Math.round((300 - x) * g.fit)},${Math.round((300 - y) * g.fit)}px`);
+  });
+
+  await section("eraser performance (info)", async () => {
+    const nb = { v: 1, title: "perf", subject: "x", current: 0, pages: [{ bg: "grid", strokes: Array.from({ length: 1000 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5, pts: Array.from({ length: 60 }, (_, j) => [50 + j * 8 + 0.5, 50 + (i % 100) * 6 + 0.5, 0.57]).flat() })) }] };
+    await js(`localStorage.setItem('${KEY}', ${JSON.stringify(JSON.stringify(nb))})`);
+    await reload(); await click("ยางลบ", 300);
+    const g = await geo(), path = line(100, 800, 700, 1050, 60); // empty area: pure hit-testing cost
+    await penEvt("mousePressed", at(g, path[0]), 0.5);
+    const t = Date.now();
+    for (const p of path.slice(1)) await penEvt("mouseMoved", at(g, p), 0.5);
+    const ms = (Date.now() - t) / 59;
+    await penEvt("mouseReleased", at(g, path.at(-1)), 0, 0);
+    info("eraser move on 1000 strokes x 60 points", `${ms.toFixed(1)}ms per input event (headless Mac)`);
+  });
+
   await section("layout, rotation, theme", async () => {
     await pen(line(100, 200, 600, 200)); await waitSaved();
     const before = JSON.stringify(await saved());
