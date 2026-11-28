@@ -1,5 +1,5 @@
 /* Design tokens — copied from docs/design/design-system.md §2 */
-:root {
+:root, [data-theme="light"] { /* [data-theme="light"] lets a subtree (PDF export) use light colors in dark mode */
   /* ===== Brand & Accent ===== */
   --color-accent: #2563eb;           /* Primary Blue */
   --color-accent-hover: #1d4ed8;

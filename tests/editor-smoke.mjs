@@ -1,7 +1,7 @@
 // Smoke test: drives the Library + Editor in headless Chrome over CDP with real pen/touch input and saves screenshots.
 // Usage: npm run dev (port 1420), then: node tests/editor-smoke.mjs docs/screenshots
-import { spawn } from "node:child_process";
-import { writeFileSync, mkdtempSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { writeFileSync, mkdtempSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -316,6 +316,43 @@ try {
   await click("เมนูเพิ่มเติม");
   await sleep(300);
   await shot("editor-portrait-dark.png");
+
+  // ---- PDF export (AC-PDF-01/02): still in dark mode, "white paper" on ----
+  const dl = mkdtempSync(join(tmpdir(), "pdf-"));
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+  const waitPdf = async (name) => {
+    for (let i = 0; i < 50; i++) {
+      if (existsSync(join(dl, name))) return readFileSync(join(dl, name));
+      await sleep(200);
+    }
+    throw new Error(`no download ${name}`);
+  };
+  const pageCount = (buf) => (buf.toString("latin1").match(/\/Type \/Page /g) ?? []).length;
+  await size(1180, 820);
+  await clickText(".topbar .ghost-btn", "PDF");
+  check("export dialog: defaults", (await evaluate("[...document.querySelectorAll('dialog [aria-checked=true]')].map((b) => b.textContent.trim()).join('|')")) ===
+    "ทั้งสมุด (2 หน้า)|รวมเส้นบรรทัด/ตารางกริด|ส่งออกเป็นกระดาษขาวเสมอ");
+  check("export dialog: file name from subject + title", (await evaluate("document.querySelector('dialog input').value")) === "Math_II_Week_05_Double_Integrals_&_Polar.pdf");
+  await shot("pdf-export-modal-dark.png");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  const whole = await waitPdf("Math_II_Week_05_Double_Integrals_&_Polar.pdf");
+  check("whole notebook → 2-page PDF", pageCount(whole) === 2 && whole.subarray(0, 5).toString() === "%PDF-");
+  await sleep(300);
+  check("success toast", (await evaluate("document.querySelector('.toast')?.textContent ?? ''")).startsWith("ส่งออก PDF สำเร็จ"));
+  writeFileSync(join(dl, "whole.pdf"), whole);
+  // first page → PNG with macOS sips (AC-PDF-02: white paper, dark ink)
+  spawnSync("sips", ["-s", "format", "png", "-Z", "1400", join(dl, "whole.pdf"), "--out", join(OUT, "pdf-page1.png")]);
+  check("PDF page 1 rendered to PNG", existsSync(join(OUT, "pdf-page1.png")));
+
+  // current page only, from the library card menu
+  await back();
+  await click("เมนูสมุด Week 05: Double Integrals & Polar");
+  await clickText(".popover .menu-item", "ส่งออก PDF");
+  await clickText("dialog [role=radio]", "เฉพาะหน้าปัจจุบัน");
+  await typeInto("dialog input", "current-page.pdf");
+  await shot("pdf-export-modal-library.png");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  check("current page → 1-page PDF", pageCount(await waitPdf("current-page.pdf")) === 1);
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);

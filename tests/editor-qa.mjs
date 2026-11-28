@@ -968,6 +968,155 @@ try {
     check("space+drag pans without drawing", before === 0 && Math.abs(d[0] - 60) < 4 && Math.abs(d[1] - 40) < 4, `strokes=${before}, moved ${d.map(Math.round)}`);
   });
 
+  // ======== PR #3: PDF export (spec 4.6, AC-PDF) ========
+  const pg = (bg, strokes) => ({ bg, strokes });
+  const ln = (y, color = "primary", tool = "pen", size = 6) => ({ tool, color, size, pts: [100, y, 0.9, 600, y, 0.9] });
+  const BOOK = [pg("grid", [ln(200), ln(210, "yellow", "hl", 26)]), pg("ruled", [ln(500, "red")]), pg("blank", [ln(710, "green")])];
+  const openApp = async (extra = {}) => { await seed(SUBJ, [mkNb(NB, "สมุด QA", "s1", { pages: BOOK, ...extra })]); await hook(); };
+  // capture the download instead of letting Chrome save it
+  const hook = () => js(`(() => { const make = URL.createObjectURL.bind(URL); window.__blob = null; URL.createObjectURL = (b) => (window.__blob = b, make(b)); HTMLAnchorElement.prototype.click = function () { window.__name = this.download; }; })()`);
+  const sw = (label) => byText("dialog .switch", label);
+  const scope = (t) => clickSel(byText('dialog [role="radio"]', t));
+  const submit = () => clickSel(q("dialog[open] .primary-btn"), 100);
+  const exported = async (ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (await js("!!window.__blob && !document.querySelector('dialog[open]')")) return true; await sleep(50); } return false; };
+  // decode the PDF: pages, boxes and pixels (paper coordinates) of every embedded page image
+  const P = { ink: [350, 200], hl: [350, 218], grid: [48, 600], rule: [400, 448], red: [350, 500], green: [350, 710], paper: [700, 1000] };
+  const analyze = () => js(`(async () => { const bytes = new Uint8Array(await window.__blob.arrayBuffer()), text = new TextDecoder("latin1").decode(bytes);
+    const out = { type: window.__blob.type, size: bytes.length, count: Number(text.match(/\\/Count (\\d+)/)[1]), boxes: [...text.matchAll(/\\/MediaBox \\[([^\\]]+)\\]/g)].map((m) => m[1]), pages: [] };
+    for (const m of text.matchAll(/\\/Width (\\d+) \\/Height (\\d+)[^>]*\\/Length (\\d+) >>\\nstream\\n/g)) { const at = m.index + m[0].length, img = await createImageBitmap(new Blob([bytes.slice(at, at + Number(m[3]))], { type: "image/jpeg" }));
+      const c = new OffscreenCanvas(img.width, img.height), x = c.getContext("2d"); x.drawImage(img, 0, 0);
+      out.pages.push({ w: img.width, h: img.height, px: Object.fromEntries(Object.entries(${JSON.stringify(P)}).map(([k, [a, b]]) => [k, [...x.getImageData(a * 2, b * 2, 1, 1).data].slice(0, 3)])) }); }
+    return out; })()`);
+  const lum = ([r, g, b]) => (r + g + b) / 3;
+  const white = (c) => Math.min(...c) >= 250;
+  const summary = (a) => a.pages.map((p, i) => `p${i + 1} ` + Object.entries(p.px).map(([k, v]) => `${k}=${v.join("/")}`).join(" ")).join(" | ");
+
+  await section("AC-PDF-01 whole notebook", async () => {
+    await openApp(); await openCard("สมุด QA");
+    await pen(line(100, 900, 600, 900)); // unsaved: the PDF button must flush first
+    await clickSel(byText(".topbar .ghost-btn", "PDF"), 150);
+    check("PDF button saves before opening the dialog", (await dlgOpen()) && (await saved()).pages[0].strokes.length === 3);
+    const radios = await list('dialog [role="radio"][aria-checked="true"]'), switches = await js("[...document.querySelectorAll('dialog [role=switch]')].map((e) => e.getAttribute('aria-checked'))");
+    check("defaults: whole notebook, both switches on, name from subject + title", radios.join() === "ทั้งสมุด (3 หน้า)" && switches.join() === "true,true" && (await js(`${q("dialog input")}.value`)) === "Math_II_สมุด_QA.pdf", `${radios} ${switches} ${await js(`${q("dialog input")}.value`)}`);
+    await shot("qa-pr3-dialog.png");
+    await submit();
+    check("export finishes and closes the dialog", await exported());
+    const a = await analyze(), [p1, p2, p3] = a.pages.map((p) => p.px);
+    check("3 A4 pages, PDF type, file name", a.count === 3 && a.pages.length === 3 && a.boxes.every((b) => b === "0 0 595.28 841.89") && a.type === "application/pdf" && (await js("window.__name")) === "Math_II_สมุด_QA.pdf", `${a.count} pages, ${a.boxes[0]}, ${a.pages[0]?.w}x${a.pages[0]?.h}, ${(a.size / 1024) | 0} KB`);
+    check("page 1: pen, highlighter (ink visible) and grid", lum(p1.ink) < 80 && p1.hl[0] > 230 && p1.hl[2] < 215 && !white(p1.grid) && white(p1.paper), summary(a));
+    check("page 2: ruled lines and red stroke, in order", !white(p2.rule) && p2.red[0] > 170 && p2.red[1] < 90 && white(p2.green) && white(p2.ink), "");
+    check("page 3: blank with green stroke only", p3.green[1] > p3.green[0] + 40 && white(p3.rule) && white(p3.grid) && white(p3.red), "");
+    check("success toast", (await text(".toast")).includes("ส่งออก PDF สำเร็จ"), await text(".toast"));
+    await shot("qa-pr3-toast.png");
+  }, wipe);
+
+  await section("AC-PDF-01 current page, switches, from the library", async () => {
+    await openApp({ current: 1 }); await cardMenu("สมุด QA", "ส่งออก PDF");
+    check("card menu opens the dialog for the last read page", (await text("dialog")).includes("เฉพาะหน้าปัจจุบัน (หน้า 2)") && !(await has("canvas[data-strokes]")));
+    await scope("เฉพาะหน้าปัจจุบัน"); await submit(); await exported();
+    let a = await analyze();
+    check("current page only: 1 page = page 2", a.count === 1 && !white(a.pages[0].px.rule) && a.pages[0].px.red[0] > 170 && white(a.pages[0].px.green), summary(a));
+    await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await clickSel(sw("เส้นบรรทัด")); await submit(); await exported();
+    a = await analyze(); const [x1, x2] = a.pages.map((p) => p.px);
+    check("background switch off: no grid/ruled lines, ink kept", a.count === 3 && white(x1.grid) && white(x2.rule) && lum(x1.ink) < 80 && x2.red[0] > 170, summary(a));
+    await openCard("สมุด QA"); await click("หน้าถัดไป"); await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await scope("เฉพาะหน้าปัจจุบัน");
+    await js("window.__blob = null"); await submit(); await exported(); a = await analyze();
+    check("from the editor, current page follows page navigation", a.count === 1 && a.pages[0].px.green[1] > a.pages[0].px.green[0] + 40, summary(a));
+  }, wipe);
+
+  await section("AC-PDF-02 dark mode", async () => {
+    await openApp(); await clickSel(q(".side-foot button"), 300); await openCard("สมุด QA");
+    await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await shot("qa-pr3-dialog-dark.png"); await submit(); await exported();
+    let a = await analyze(), [d1, d2] = a.pages.map((p) => p.px);
+    check("white paper switch on: white paper, dark primary ink, light-theme lines", a.pages.every((p) => white(p.px.paper)) && lum(d1.ink) < 80 && d1.grid && lum(d1.grid) > 180 && lum(d2.rule) > 180, summary(a));
+    check("export leaves the app in dark mode and no helper element behind", (await js("document.documentElement.dataset.theme")) === "dark" && (await js("document.querySelectorAll('[data-theme=light]').length")) === 0);
+    await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await clickSel(sw("กระดาษขาว")); await js("window.__blob = null"); await submit(); await exported();
+    a = await analyze(); [d1] = a.pages.map((p) => p.px);
+    check("switch off: dark paper with light ink", lum(d1.paper) < 60 && lum(d1.ink) > 200, summary(a));
+  }, wipe);
+
+  await section("file name rules", async () => {
+    await openApp(); await cardMenu("สมุด QA", "ส่งออก PDF");
+    for (const bad of ["", "   ", ".pdf"]) { await type("dialog input", bad); check(`name "${bad}": export disabled`, await primaryDisabled()); }
+    await type("dialog input", "x".repeat(100)); check("input capped at 84", (await js(`${q("dialog input")}.value.length`)) === 84);
+    for (const [typed, want] of [["สรุป บทที่ 1", "สรุป บทที่ 1.pdf"], ["a/b\\c:d*e?.PDF", "a_b_c_d_e_.pdf"], ["../../etc/x", "____etc_x.pdf"]]) {
+      if (!(await dlgOpen())) await cardMenu("สมุด QA", "ส่งออก PDF");
+      await type("dialog input", typed); await js("window.__blob = null"); await submit(); await exported();
+      check(`name "${typed}" -> "${want}"`, (await js("window.__name")) === want, await js("window.__name"));
+    }
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await type("dialog input", ".สรุป"); await js("window.__blob = null"); await submit(); await exported();
+    check("BUG-17 a leading dot does not produce a hidden file", !(await js("window.__name")).startsWith("."), `file name ${await js("window.__name")} (hidden in Finder on Mac)`);
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await js("window.__blob = null"); await cancel();
+    check("cancel exports nothing", !(await dlgOpen()) && (await js("window.__blob")) === null);
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await escape(); check("Esc closes an idle dialog", !(await dlgOpen()));
+  }, wipe);
+
+  await section("progress, busy state", async () => {
+    await openApp({ pages: Array.from({ length: 40 }, (_, i) => BOOK[i % 3]) }); await cardMenu("สมุด QA", "ส่งออก PDF");
+    await js(`window.__seen = []; window.__busy = null; new MutationObserver(() => { const s = document.querySelector('.progress')?.textContent; if (!s) return; if (!__seen.includes(s)) __seen.push(s);
+      if (!__busy && /หน้า 5 /.test(s)) __busy = [...document.querySelectorAll('dialog button, dialog input')].every((e) => e.disabled); }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true })`);
+    const t = Date.now(); await submit();
+    await exported(30000); const ms = Date.now() - t, seen = await js("__seen"), busy = await js("__busy");
+    const nums = seen.map((t) => Number(t.match(/หน้า (\d+)/)[1]));
+    check("progress counts up through the pages", nums.length >= 10 && nums.every((v, i) => !i || v > nums[i - 1]) && nums.at(-1) >= 38, `${nums.length} states seen, ${nums[0]}..${nums.at(-1)} of 40`);
+    check("all controls disabled while exporting", busy === true);
+    const a = await analyze(); check("40-page export complete", a.count === 40 && a.pages.length === 40, `${a.count} pages in ~${ms}ms, ${(a.size / 1e6).toFixed(1)} MB (headless Mac)`);
+    await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit();
+    await escape(); const afterOne = await dlgOpen(); await escape(); const afterTwo = await dlgOpen(); await shot("qa-pr3-bug15-esc.png");
+    check("BUG-15 Esc is ignored while exporting (pressed twice)", afterOne && afterTwo, `open after 1st=${afterOne}, after 2nd=${afterTwo}`);
+    for (let i = 0; i < 4; i++) await escape();
+    check("after repeated Esc the export still finishes, closes the dialog and shows the toast", (await exported(30000)) && (await text(".toast")).includes("ส่งออก PDF สำเร็จ"));
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await escape(); check("Esc closes the dialog again once idle", !(await dlgOpen()));
+  }, wipe);
+
+  await section("errors and the Tauri save path (simulated)", async () => {
+    await openApp(); await cardMenu("สมุด QA", "ส่งออก PDF");
+    await js("window.__tb = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (cb) { cb(null); }"); await submit(); await sleep(500);
+    check("render failure shows the reason and re-enables the dialog", (await text("dialog .error")).includes("ส่งออกไม่สำเร็จ") && !(await primaryDisabled()), await text("dialog .error"));
+    await shot("qa-pr3-error.png");
+    await js("HTMLCanvasElement.prototype.toBlob = window.__tb");
+    await js(`window.__calls = []; window.__TAURI_INTERNALS__ = { invoke: async (cmd, body, opts) => { __calls.push({ cmd, head: String.fromCharCode(...body.slice(0, 5)), name: opts.headers["x-file-name"] }); if (window.__fail) throw "disk full (test)"; return "/Users/test/Downloads/" + decodeURIComponent(opts.headers["x-file-name"]); } }; window.__fail = true`);
+    await submit(); await sleep(800);
+    check("save_pdf rejection is shown", (await text("dialog .error")).includes("disk full (test)"), await text("dialog .error"));
+    await js("window.__fail = false"); await submit(); await sleep(800);
+    const call = (await js("__calls")).at(-1);
+    check("retry calls save_pdf with PDF bytes and an encoded name; toast shows the path", !(await dlgOpen()) && call.cmd === "save_pdf" && call.head === "%PDF-" && decodeURIComponent(call.name) === "Math_II_สมุด_QA.pdf" && (await text(".toast")).includes("/Users/test/Downloads/"), await text(".toast"));
+    // 80-character cut of the default name falls in the middle of an emoji
+    await seed([{ id: "s1", name: "s".repeat(40), color: "blue" }], [mkNb(NB, "t".repeat(38) + "😀", "s1")]);
+    await js(`window.__TAURI_INTERNALS__ = { invoke: async () => "ok" }`);
+    await cardMenu("t".repeat(38) + "😀", "ส่งออก PDF"); await submit(); await sleep(800);
+    check("BUG-16 default file name with an emoji at the 80-char cut exports", !(await dlgOpen()), await text("dialog .error"));
+  }, wipe);
+
+  // every name the dialog can produce must be accepted by save_pdf (mirror of valid_name in lib.rs)
+  const rustOk = (n) => !/[\/\\]/.test(n) && !n.includes("..") && !n.startsWith(".") && n.length > 4 && n.toLowerCase().endsWith(".pdf");
+  await section("typed names are accepted by save_pdf (simulated)", async () => {
+    await openApp(); await js(`window.__names = []; window.__TAURI_INTERNALS__ = { invoke: async (c, b, o) => (__names.push(decodeURIComponent(o.headers["x-file-name"])), "ok") }`);
+    for (const typed of ["สรุปบทที่ 1", "a..b", ".สรุป", " . .x", "x.pdf.pdf", "สรุป 😀", "สรุป.", "พ.ศ.", "บท 1..pdf"]) {
+      await cardMenu("สมุด QA", "ส่งออก PDF"); await type("dialog input", typed);
+      if (await primaryDisabled()) { check(`typed "${typed}": export enabled`, false); await cancel(); continue; }
+      await submit(); await sleep(500); const name = await js("__names.at(-1)");
+      check(`${/\.(pdf)?$/.test(typed.replace(/\.pdf\.pdf$/, "")) ? "BUG-18 " : ""}typed "${typed}" sends a name save_pdf accepts`, rustOk(name) && !(await dlgOpen()), `sends "${name}"`);
+      if (await dlgOpen()) await cancel();
+    }
+  }, wipe);
+
+  await section("export dialog layout", async () => {
+    await openApp({ title: "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim() });
+    for (const [w, h] of [[1180, 820], [900, 700], [820, 1180], [744, 1133]]) {
+      await size(w, h); await cardMenu("ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim());
+      const menu = await js(`[...document.querySelectorAll('.card .menu-item')].every((e) => { const r = e.getBoundingClientRect(); return r.height >= 43.9 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })`);
+      check(`${w}x${h}: card menu (3 items) visible and tappable`, menu);
+      await clickSel(byText(".card .menu-item", "ส่งออก PDF"), 300);
+      const m = await js(`(() => { const d = document.querySelector('dialog[open]'), r = d.getBoundingClientRect(); const small = [...d.querySelectorAll('button, input')].filter((e) => { const x = e.getBoundingClientRect(); return x.height < 43.9 || x.width < 43.9 || x.left < r.left || x.right > r.right + 0.5; }).map((e) => e.textContent.slice(0, 20));
+        return { fits: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && d.scrollWidth <= d.clientWidth, small }; })()`);
+      check(`${w}x${h}: dialog fits, controls >=44`, m.fits && !m.small.length, `fits=${m.fits} ${m.small}`);
+      if (w === 744) await shot("qa-pr3-dialog-portrait.png");
+      await cancel();
+    }
+    await size(1180, 820);
+  }, wipe);
+
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));
 } catch (e) {
   fails++;

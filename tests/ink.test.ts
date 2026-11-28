@@ -60,6 +60,7 @@ assert.equal(legacy?.pages[0].strokes.length, 1);
 // AC-LIB-02: names must not be blank; length limits
 assert.ok(!validName("", 40) && !validName("   ", 40) && validName(" Math II ", 40));
 assert.ok(validName("x".repeat(60), 60) && !validName("x".repeat(61), 60));
+assert.ok(validName("x".repeat(59) + "😀", 60)); // an emoji counts as one character
 assert.deepEqual(checkSubjects([{ id: "s1", name: "Math II", color: "blue" }, { id: "s2", name: " ", color: "blue" }, { id: "s3", name: "X", color: "neon" }, null]).map((s) => s.id), ["s1"]);
 assert.deepEqual(checkSubjects("junk"), []);
 

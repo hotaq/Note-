@@ -25,8 +25,11 @@ export const newPage = (bg: Bg): Page => ({ bg, strokes: [] });
 export const newNotebook = (id: string, title: string, subjectId: string | null, bg: Bg = "grid"): Notebook =>
   ({ v: 1, id, title, subjectId, updatedAt: Date.now(), current: 0, pages: [newPage(bg)] });
 
-// Names are required, trimmed, 1..max characters (subject 40, notebook 60)
-export const validName = (s: string, max: number) => s.trim().length >= 1 && s.trim().length <= max;
+// Names are required, trimmed, 1..max characters (subject 40, notebook 60); counted by code point so an emoji is 1
+export const validName = (s: string, max: number) => {
+  const n = Array.from(s.trim()).length;
+  return n >= 1 && n <= max;
+};
 
 export const onPaper = (x: number, y: number) => x >= 0 && y >= 0 && x <= PAGE_W && y <= PAGE_H;
 

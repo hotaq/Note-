@@ -29,6 +29,7 @@ const ICON: Record<string, string> = {
   moon: "M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z",
   sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   book: "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h11",
+  download: "M12 4v11M7 10l5 5 5-5M5 20h14",
 };
 export const Icon = ({ name }: { name: string }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={name === "more" ? "dots" : undefined}>
@@ -36,9 +37,9 @@ export const Icon = ({ name }: { name: string }) => (
   </svg>
 );
 
-type Css = (name: string) => string;
-const cssReader = (): Css => {
-  const cs = getComputedStyle(document.documentElement);
+export type Css = (name: string) => string;
+export const cssReader = (el: Element = document.documentElement): Css => {
+  const cs = getComputedStyle(el);
   return (name) => cs.getPropertyValue(name).trim();
 };
 
@@ -79,7 +80,7 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
 }
 
 // Draws one page in paper units (caller sets the transform)
-function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, live: Stroke | null = null) {
+export function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, live: Stroke | null = null) {
   const W = ink.PAGE_W, H = ink.PAGE_H;
   ctx.fillStyle = css("--paper-bg");
   ctx.fillRect(0, 0, W, H);
@@ -131,9 +132,10 @@ type Props = {
   stash: (nb: Notebook) => void;
   onBack: () => void;
   onRename: () => void;
+  onExport: () => void;
 };
 
-export default function Editor({ nb, subject, theme, toggleTheme, save: persist, stash, onBack, onRename }: Props) {
+export default function Editor({ nb, subject, theme, toggleTheme, save: persist, stash, onBack, onRename, onExport }: Props) {
   const [ver, bump] = useReducer((x: number) => x + 1, 0);
   const [tool, setTool] = useState<Tool>("pen");
   const [colors, setColors] = useState({ pen: "primary", hl: "yellow" });
@@ -528,6 +530,7 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
               ))}
             </div>,
           )}
+          <button className="ghost-btn" onClick={async () => { if (cur.current.id !== null) endDraw(); await flush(); onExport(); }}><Icon name="download" />PDF</button>
           {anchor("more",
             <button className="icon-btn" aria-label="เมนูเพิ่มเติม" onClick={() => setPop(pop === "more" ? null : "more")}><Icon name="more" /></button>,
             <div className="popover menu right" data-pop role="menu">
