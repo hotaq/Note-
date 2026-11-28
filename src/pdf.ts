@@ -39,6 +39,7 @@ export function jpegPdf(pages: { jpeg: Uint8Array; width: number; height: number
 
 // "Math II" + "Week 05: Double Integrals" → "Math_II_Week_05_Double_Integrals.pdf" (Thai kept; path/illegal chars removed)
 export function pdfFileName(subject: string, title: string) {
-  const base = `${subject} ${title}`.replace(/[\\/:*?"<>|.]+/g, " ").trim().replace(/\s+/g, "_").slice(0, 80);
+  const clean = `${subject} ${title}`.replace(/[\\/:*?"<>|.]+/g, " ").trim().replace(/\s+/g, "_");
+  const base = Array.from(clean).slice(0, 80).join(""); // by code point: never split an emoji (URI encoding would fail)
   return `${base || "notes"}.pdf`;
 }

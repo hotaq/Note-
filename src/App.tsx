@@ -18,7 +18,11 @@ const BG_LABEL: Record<Bg, string> = { blank: "เปล่า", ruled: "เส�
 function Dialog({ onClose, busy = false, children }: { onClose: () => void; busy?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  return <dialog ref={ref} className="confirm" onClose={onClose} onCancel={(e) => busy && e.preventDefault()}>{children}</dialog>;
+  // A second Esc can't be cancelled (browser anti-abuse), so a dialog closed while busy is reopened
+  return (
+    <dialog ref={ref} className="confirm" onCancel={(e) => busy && e.preventDefault()}
+      onClose={() => (busy ? ref.current?.showModal() : onClose())}>{children}</dialog>
+  );
 }
 
 // ---- PDF export (spec §4.6): each page drawn with the editor's drawPage, embedded as a JPEG on an A4 page ----
@@ -70,7 +74,8 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
   const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
-  const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_");
+  // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file)
+  const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\.{2,}/g, "_").replace(/^[.\s]+/, "");
   const ok = ink.validName(file, 80) && !progress;
   const toggle = (label: string, on: boolean, set: (v: boolean) => void) => (
     <button type="button" className="menu-item switch" role="switch" aria-checked={on} disabled={!!progress} onClick={() => set(!on)}>

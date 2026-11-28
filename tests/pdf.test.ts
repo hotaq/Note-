@@ -21,5 +21,9 @@ assert.ok(text.endsWith("%%EOF\n"));
 assert.equal(pdfFileName("Math II", "Week 05: Double Integrals"), "Math_II_Week_05_Double_Integrals.pdf");
 assert.equal(pdfFileName("ทั่วไป", "../../etc/passwd"), "ทั่วไป_etc_passwd.pdf");
 assert.equal(pdfFileName("", " "), "notes.pdf");
+// BUG-16: an emoji at the 80-char cut stays whole, so encodeURIComponent never sees a lone surrogate
+const long = pdfFileName("x".repeat(78), "😀😀");
+assert.equal(Array.from(long.slice(0, -4)).length, 80);
+assert.doesNotThrow(() => encodeURIComponent(long));
 
 console.log("pdf tests passed");

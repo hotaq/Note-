@@ -18,14 +18,7 @@ fn save_pdf(app: tauri::AppHandle, request: tauri::ipc::Request) -> Result<Strin
         .get("x-file-name")
         .and_then(|v| v.to_str().ok())
         .ok_or("missing file name")?;
-    let name = percent_decode(encoded).ok_or("bad file name")?;
-    // Only a plain file name: no folders, no "..", always .pdf
-    let name = Path::new(&name)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|n| n.to_lowercase().ends_with(".pdf") && n.len() > 4)
-        .ok_or("bad file name")?
-        .to_string();
+    let name = percent_decode(encoded).filter(|n| valid_name(n)).ok_or("bad file name")?;
 
     #[cfg(desktop)]
     let dir = app.path().download_dir();
@@ -36,6 +29,15 @@ fn save_pdf(app: tauri::AppHandle, request: tauri::ipc::Request) -> Result<Strin
     let path = unused_path(&dir, &name);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// A plain, visible .pdf file name. Folders and ".." are rejected, not stripped silently.
+fn valid_name(name: &str) -> bool {
+    !name.contains(['/', '\\'])
+        && !name.contains("..")
+        && !name.starts_with('.')
+        && name.len() > 4
+        && name.to_lowercase().ends_with(".pdf")
 }
 
 /// "a.pdf" → "a (2).pdf" … so an export never overwrites an earlier file
@@ -84,6 +86,14 @@ mod tests {
         assert_eq!(percent_decode("%E0%B8%A7%E0%B8%B4%E0%B8%8A%E0%B8%B2.pdf").as_deref(), Some("วิชา.pdf"));
         assert_eq!(percent_decode("%ZZ"), None);
         assert_eq!(percent_decode("%E0"), None);
+    }
+
+    #[test]
+    fn rejects_paths_and_hidden_names() {
+        assert!(valid_name("Math_II_สัปดาห์_5.pdf") && valid_name("A.PDF"));
+        for bad in ["../x.pdf", "/tmp/x.pdf", "a/b.pdf", "a\\b.pdf", "x..pdf", ".hidden.pdf", ".pdf", "x.txt", ""] {
+            assert!(!valid_name(bad), "{bad}");
+        }
     }
 
     #[test]
