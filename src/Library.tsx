@@ -21,6 +21,7 @@ type Props = {
   onOpen: (id: string) => void;
   onNewNotebook: () => void;
   onEditNotebook: (nb: Notebook) => void;
+  onExportNotebook: (nb: Notebook) => void;
   onDeleteNotebook: (nb: Notebook) => void;
   onNewSubject: () => void;
   onEditSubject: (s: Subject) => void;
@@ -113,6 +114,7 @@ export default function Library(p: Props) {
                       {menu === n.id && (
                         <div className="popover menu right up" role="menu">
                           <button className="menu-item" onClick={() => { setMenu(null); p.onEditNotebook(n); }}>เปลี่ยนชื่อ / ย้ายวิชา</button>
+                          <button className="menu-item" onClick={() => { setMenu(null); p.onExportNotebook(n); }}>ส่งออก PDF</button>
                           <button className="menu-item danger" onClick={() => { setMenu(null); p.onDeleteNotebook(n); }}>ลบสมุด</button>
                         </div>
                       )}

@@ -241,3 +241,8 @@ svg { flex-shrink: 0; }
 .chips { padding: var(--space-1) var(--space-4) 3px; } /* 4 + 44 + 3 + 1px border ≈ 52px (spec) */
 .card-text .subj { display: inline-flex; align-items: center; gap: 6px; }
 .card-text .subj .dot { margin-right: 0; }
+/* PDF export dialog */
+.confirm .switch { width: 100%; margin-bottom: var(--space-2); }
+.progress { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0 var(--space-4); color: var(--text-secondary); }
+.progress progress { flex: 1; height: 8px; accent-color: var(--color-accent); }
+.confirm .error { color: var(--color-danger); font-size: var(--text-sm); margin: 0 0 var(--space-4); }

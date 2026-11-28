@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as ink from "./ink";
-import type { Bg, Notebook, Subject } from "./ink";
+import type { Bg, Notebook, Page, Subject } from "./ink";
+import { invoke } from "@tauri-apps/api/core";
 import * as db from "./db";
-import Editor from "./Editor";
+import { jpegPdf, pdfFileName } from "./pdf";
+import Editor, { cssReader, drawPage, type Css } from "./Editor";
 import Library from "./Library";
 import "./App.css";
 
@@ -12,11 +14,111 @@ export const SUBJECT_COLOR_LABEL: Record<string, string> = {
 };
 const BG_LABEL: Record<Bg, string> = { blank: "เปล่า", ruled: "เส้นบรรทัด", grid: "ตารางกริด" };
 
-// Native <dialog>: opens on mount, Esc / form method="dialog" close it
-function Dialog({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+// Native <dialog>: opens on mount, Esc / form method="dialog" close it (Esc is ignored while busy)
+function Dialog({ onClose, busy = false, children }: { onClose: () => void; busy?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
-  return <dialog ref={ref} className="confirm" onClose={onClose}>{children}</dialog>;
+  return <dialog ref={ref} className="confirm" onClose={onClose} onCancel={(e) => busy && e.preventDefault()}>{children}</dialog>;
+}
+
+// ---- PDF export (spec §4.6): each page drawn with the editor's drawPage, embedded as a JPEG on an A4 page ----
+const PDF_SCALE = 2;
+async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean }, onPage: (i: number) => void) {
+  const light = document.createElement("div"); // [data-theme="light"] subtree: light ink/paper colors even in dark mode
+  light.dataset.theme = "light";
+  if (opts.white) document.body.append(light);
+  try {
+    const base = cssReader(opts.white ? light : undefined);
+    const css: Css = opts.white ? (n) => (n === "--paper-bg" ? "#ffffff" : base(n)) : base;
+    const c = document.createElement("canvas");
+    c.width = Math.round(ink.PAGE_W * PDF_SCALE);
+    c.height = Math.round(ink.PAGE_H * PDF_SCALE);
+    const ctx = c.getContext("2d")!;
+    const out = [];
+    for (const [i, page] of pages.entries()) {
+      onPage(i + 1);
+      await new Promise((r) => setTimeout(r)); // let the progress bar paint
+      ctx.setTransform(PDF_SCALE, 0, 0, PDF_SCALE, 0, 0);
+      drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css);
+      const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.9));
+      if (!blob) throw new Error("แปลงหน้าเป็นภาพไม่ได้");
+      out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height });
+    }
+    return jpegPdf(out);
+  } finally {
+    light.remove();
+  }
+}
+
+// Tauri: Rust writes the file (Mac: Downloads, iPad: Files › On My iPad › CEDT Notes). Browser: a normal download.
+async function savePdf(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<string> {
+  if ("__TAURI_INTERNALS__" in window) {
+    return invoke<string>("save_pdf", bytes, { headers: { "x-file-name": encodeURIComponent(name) } });
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+  return `ดาวน์โหลด ${name}`;
+}
+
+function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subjectName: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const [scope, setScope] = useState<"all" | "current">("all");
+  const [withBg, setWithBg] = useState(true);
+  const [white, setWhite] = useState(true);
+  const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
+  const [progress, setProgress] = useState<[number, number] | null>(null);
+  const [error, setError] = useState("");
+  const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_");
+  const ok = ink.validName(file, 80) && !progress;
+  const toggle = (label: string, on: boolean, set: (v: boolean) => void) => (
+    <button type="button" className="menu-item switch" role="switch" aria-checked={on} disabled={!!progress} onClick={() => set(!on)}>
+      {label} <span className="track"><span /></span>
+    </button>
+  );
+  async function run(e: React.FormEvent) {
+    e.preventDefault();
+    if (!ok) return;
+    const pages = scope === "all" ? nb.pages : [nb.pages[nb.current]];
+    setError("");
+    setProgress([0, pages.length]);
+    try {
+      const bytes = await renderPdf(pages, { withBg, white }, (i) => setProgress([i, pages.length]));
+      onDone(`ส่งออก PDF สำเร็จ — ${await savePdf(bytes, `${file}.pdf`)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setProgress(null);
+    }
+  }
+  return (
+    <Dialog onClose={onClose} busy={!!progress}>
+      <form onSubmit={run}>
+        <h2>ส่งออก PDF</h2>
+        <div className="field">ขอบเขตหน้า
+          <div className="choices" role="radiogroup" aria-label="ขอบเขตหน้า">
+            <button type="button" className="secondary-btn" role="radio" aria-checked={scope === "all"} disabled={!!progress} onClick={() => setScope("all")}>ทั้งสมุด ({nb.pages.length} หน้า)</button>
+            <button type="button" className="secondary-btn" role="radio" aria-checked={scope === "current"} disabled={!!progress} onClick={() => setScope("current")}>เฉพาะหน้าปัจจุบัน (หน้า {nb.current + 1})</button>
+          </div>
+        </div>
+        {toggle("รวมเส้นบรรทัด/ตารางกริด", withBg, setWithBg)}
+        {toggle("ส่งออกเป็นกระดาษขาวเสมอ", white, setWhite)}
+        <label className="field">ชื่อไฟล์
+          <input value={name} maxLength={84} disabled={!!progress} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {progress && (
+          <div className="progress" role="status">
+            <progress value={progress[0]} max={progress[1]} />กำลังสร้างหน้า {progress[0]} / {progress[1]}...
+          </div>
+        )}
+        {error && <p className="error" role="alert">ส่งออกไม่สำเร็จ: {error}</p>}
+        <div className="actions">
+          <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>ยกเลิก</button>
+          <button className="primary-btn" disabled={!ok}>ส่งออก PDF</button>
+        </div>
+      </form>
+    </Dialog>
+  );
 }
 
 function SubjectDialog({ subject, onSave, onClose }: { subject?: Subject; onSave: (name: string, color: string) => void; onClose: () => void }) {
@@ -90,6 +192,7 @@ function NotebookDialog({ nb, subjects, defaultSubject, onSave, onClose }: {
 type Modal =
   | { kind: "subject"; subject?: Subject }
   | { kind: "notebook"; nb?: Notebook }
+  | { kind: "export"; nb: Notebook }
   | { kind: "confirm"; text: string; ok: string; run: () => void };
 
 export default function App() {
@@ -194,12 +297,14 @@ export default function App() {
         <Editor key={open.id} nb={open} subject={subjects.find((s) => s.id === open.subjectId)} theme={theme} toggleTheme={toggleTheme}
           save={db.saveNotebook} stash={db.stashPending}
           onBack={() => { setOpenId(null); setData({ subjects, notebooks: [...notebooks] }); }}
-          onRename={() => setModal({ kind: "notebook", nb: open })} />
+          onRename={() => setModal({ kind: "notebook", nb: open })}
+          onExport={() => setModal({ kind: "export", nb: open })} />
       ) : (
         <Library subjects={subjects} notebooks={notebooks} filter={filter} setFilter={setFilter} theme={theme} toggleTheme={toggleTheme}
           onOpen={setOpenId}
           onNewNotebook={() => setModal({ kind: "notebook" })}
           onEditNotebook={(nb) => setModal({ kind: "notebook", nb })}
+          onExportNotebook={(nb) => setModal({ kind: "export", nb })}
           onDeleteNotebook={deleteNotebook}
           onNewSubject={() => setModal({ kind: "subject" })}
           onEditSubject={(subject) => setModal({ kind: "subject", subject })}
@@ -212,6 +317,10 @@ export default function App() {
       {modal?.kind === "notebook" && (
         <NotebookDialog nb={modal.nb} subjects={subjects} onClose={closeModal} onSave={(f) => saveNotebook(modal.nb, f)}
           defaultSubject={subjects.some((s) => s.id === filter) ? filter : null} />
+      )}
+      {modal?.kind === "export" && (
+        <ExportDialog nb={modal.nb} subjectName={subjects.find((s) => s.id === modal.nb.subjectId)?.name ?? "ทั่วไป"}
+          onClose={closeModal} onDone={(msg) => { closeModal(); setToast(msg); }} />
       )}
       {modal?.kind === "confirm" && (
         <Dialog onClose={closeModal}>
