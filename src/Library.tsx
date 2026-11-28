@@ -106,7 +106,7 @@ export default function Library(p: Props) {
                   <div className="card-meta">
                     <div className="card-text">
                       <h3>{n.title}</h3>
-                      <p>{dot(s.color)}{s.name}<span>{n.pages.length} หน้า</span><span>แก้ไข {ago(n.updatedAt)}</span></p>
+                      <p><span className="subj">{dot(s.color)}{s.name}</span><span>{n.pages.length} หน้า</span><span>แก้ไข {ago(n.updatedAt)}</span></p>
                     </div>
                     <span className="anchor" data-pop onClick={(e) => e.stopPropagation()}>
                       <button className="icon-btn" aria-label={`เมนูสมุด ${n.title}`} onClick={() => setMenu(menu === n.id ? null : n.id)}><Icon name="more" /></button>
@@ -125,7 +125,7 @@ export default function Library(p: Props) {
         ) : (
           <div className="empty">
             <span className="empty-icon"><Icon name="book" /></span>
-            <p>{p.notebooks.length ? "ยังไม่มีสมุดโน้ตในวิชานี้" : "ยังไม่มีสมุดโน้ต"}</p>
+            <p>{current.id === "all" ? "ยังไม่มีสมุดโน้ต" : "ยังไม่มีสมุดโน้ตในวิชานี้"}</p>
             <button className="primary-btn" onClick={p.onNewNotebook}><Icon name="plus" />สร้างสมุดเล่มแรก</button>
           </div>
         )}

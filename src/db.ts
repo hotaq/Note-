@@ -32,8 +32,10 @@ export async function write(puts: [string, unknown][], dels: string[] = []) {
 }
 
 export async function saveNotebook(nb: Notebook) {
+  // Drop the unload stash only if it is exactly what this save commits (a newer stash must survive)
+  const snapshot = localStorage.getItem(PENDING) !== null ? JSON.stringify(nb) : null;
   await write([[nbKey(nb.id), nb]]);
-  localStorage.removeItem(PENDING); // the committed copy is now at least as new
+  if (snapshot && localStorage.getItem(PENDING) === snapshot) localStorage.removeItem(PENDING);
 }
 
 export function stashPending(nb: Notebook) {
@@ -56,6 +58,12 @@ async function doLoad() {
 
   // Migrate the PR #1 localStorage notebook (and its subject name); the old key is removed only after the write commits
   const legacyRaw = localStorage.getItem(LEGACY), legacy = parseNotebook(legacyRaw);
+  const already = legacy && notebooks.find((n) => n.id === legacy.id);
+  if (legacy && already && JSON.stringify(already.pages) !== JSON.stringify(legacy.pages)) {
+    // The old key was written again (e.g. an older build) after migrating: import it as a separate notebook
+    legacy.id = crypto.randomUUID();
+    legacy.title = `${legacy.title} (นำเข้าอีกครั้ง)`.slice(0, 60);
+  }
   if (legacy && !notebooks.some((n) => n.id === legacy.id)) {
     const name = String(JSON.parse(legacyRaw!).subject ?? "").trim();
     let subject = subjects.find((s) => s.name === name);

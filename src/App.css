@@ -234,3 +234,10 @@ button.nb-title { font-size: var(--text-lg); font-weight: 600; min-width: 0; ove
   .side-foot { margin-top: auto; }
 }
 @media (min-width: 1180px) { .grid { grid-template-columns: repeat(4, 1fr); } }
+/* QA PR #2: column children of the scrolling library must keep their height; icons never shrink */
+.lib-main > * { flex-shrink: 0; }
+svg { flex-shrink: 0; }
+.tb-left > .ghost-btn:first-child { flex: none; }
+.chips { padding: var(--space-1) var(--space-4) 3px; } /* 4 + 44 + 3 + 1px border ≈ 52px (spec) */
+.card-text .subj { display: inline-flex; align-items: center; gap: 6px; }
+.card-text .subj .dot { margin-right: 0; }

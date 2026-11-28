@@ -156,6 +156,7 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   const dirty = useRef(false);
   const timer = useRef(0);
   const raf = useRef(0);
+  const saving = useRef<Promise<boolean> | null>(null);
 
   const page = nb.pages[nb.current];
   const histOf = (p: Page) => {
@@ -218,22 +219,30 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   }
 
   // ---- saving: debounce 800ms, flush on page switch / back / hide ----
-  async function flush() {
+  // Saves are serialized: a caller waits for the save in flight, then retries if something is still unsaved
+  async function flush(): Promise<boolean> {
     clearTimeout(timer.current);
+    while (saving.current) await saving.current;
     if (!dirty.current) return true;
     dirty.current = false;
-    try {
-      await persist(nb);
-      if (!dirty.current) setSave({ state: "saved" });
-      return true;
-    } catch (err) {
-      dirty.current = true;
-      const why = err instanceof DOMException && err.name === "QuotaExceededError"
-        ? `พื้นที่เก็บข้อมูลในเครื่องเต็ม (${err.message})`
-        : err instanceof Error ? err.message : String(err);
-      setSave({ state: "error", why });
-      return false;
-    }
+    const run = (async () => {
+      try {
+        await persist(nb);
+        if (!dirty.current) setSave({ state: "saved" });
+        return true;
+      } catch (err) {
+        dirty.current = true;
+        const why = err instanceof DOMException && err.name === "QuotaExceededError"
+          ? `พื้นที่เก็บข้อมูลในเครื่องเต็ม (${err.message})`
+          : err instanceof Error ? err.message : String(err);
+        setSave({ state: "error", why });
+        return false;
+      } finally {
+        saving.current = null;
+      }
+    })();
+    saving.current = run;
+    return run;
   }
   // edit=false for navigation-only changes (current page) so "แก้ไขล่าสุด" stays honest
   function changed(now = false, edit = true) {
@@ -247,7 +256,7 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
     timer.current = window.setTimeout(flush, 800);
   }
   const hideNow = () => {
-    if (!dirty.current) return;
+    if (!dirty.current && !saving.current) return;
     stash(nb); // synchronous copy: IndexedDB may not finish before the page is gone
     flush();
   };
@@ -375,14 +384,15 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   // ---- actions ----
   const doUndo = () => ink.undo(page, h()) && changed();
   const doRedo = () => ink.redo(page, h()) && changed();
-  const goPage = (i: number) => {
+  // edit=true when pages were added/removed (counts as "แก้ไขล่าสุด"); plain navigation is not an edit
+  const goPage = (i: number, edit = false) => {
     if (cur.current.id !== null) endDraw(); // finish ink on the page it was drawn on
     nb.current = ink.clamp(i, 0, nb.pages.length - 1);
-    changed(true, false);
+    changed(true, edit);
   };
   const addPage = () => {
     nb.pages.push(ink.newPage(page.bg));
-    goPage(nb.pages.length - 1);
+    goPage(nb.pages.length - 1, true);
   };
   const deletePage = () =>
     setAsk({
@@ -390,7 +400,7 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
       ok: "ลบหน้า",
       run: () => {
         nb.pages.splice(nb.current, 1);
-        goPage(Math.min(nb.current, nb.pages.length - 1));
+        goPage(Math.min(nb.current, nb.pages.length - 1), true);
       },
     });
   const clearPage = () =>
