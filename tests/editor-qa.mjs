@@ -1039,7 +1039,7 @@ try {
     await openApp(); await cardMenu("สมุด QA", "ส่งออก PDF");
     for (const bad of ["", "   ", ".pdf"]) { await type("dialog input", bad); check(`name "${bad}": export disabled`, await primaryDisabled()); }
     await type("dialog input", "x".repeat(100)); check("input capped at 84", (await js(`${q("dialog input")}.value.length`)) === 84);
-    for (const [typed, want] of [["สรุป บทที่ 1", "สรุป บทที่ 1.pdf"], ["a/b\\c:d*e?.PDF", "a_b_c_d_e_.pdf"], ["../../etc/x", ".._.._etc_x.pdf"]]) {
+    for (const [typed, want] of [["สรุป บทที่ 1", "สรุป บทที่ 1.pdf"], ["a/b\\c:d*e?.PDF", "a_b_c_d_e_.pdf"], ["../../etc/x", "____etc_x.pdf"]]) {
       if (!(await dlgOpen())) await cardMenu("สมุด QA", "ส่งออก PDF");
       await type("dialog input", typed); await js("window.__blob = null"); await submit(); await exported();
       check(`name "${typed}" -> "${want}"`, (await js("window.__name")) === want, await js("window.__name"));
@@ -1061,10 +1061,12 @@ try {
     check("progress counts up through the pages", nums.length >= 10 && nums.every((v, i) => !i || v > nums[i - 1]) && nums.at(-1) >= 38, `${nums.length} states seen, ${nums[0]}..${nums.at(-1)} of 40`);
     check("all controls disabled while exporting", busy === true);
     const a = await analyze(); check("40-page export complete", a.count === 40 && a.pages.length === 40, `${a.count} pages in ~${ms}ms, ${(a.size / 1e6).toFixed(1)} MB (headless Mac)`);
-    await cardMenu("สมุด QA", "ส่งออก PDF"); await js("window.__blob = null"); await submit();
+    await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit();
     await escape(); const afterOne = await dlgOpen(); await escape(); const afterTwo = await dlgOpen(); await shot("qa-pr3-bug15-esc.png");
     check("BUG-15 Esc is ignored while exporting (pressed twice)", afterOne && afterTwo, `open after 1st=${afterOne}, after 2nd=${afterTwo}`);
-    await sleep(18000);
+    for (let i = 0; i < 4; i++) await escape();
+    check("after repeated Esc the export still finishes, closes the dialog and shows the toast", (await exported(30000)) && (await text(".toast")).includes("ส่งออก PDF สำเร็จ"));
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await escape(); check("Esc closes the dialog again once idle", !(await dlgOpen()));
   }, wipe);
 
   await section("errors and the Tauri save path (simulated)", async () => {
@@ -1084,6 +1086,19 @@ try {
     await js(`window.__TAURI_INTERNALS__ = { invoke: async () => "ok" }`);
     await cardMenu("t".repeat(38) + "😀", "ส่งออก PDF"); await submit(); await sleep(800);
     check("BUG-16 default file name with an emoji at the 80-char cut exports", !(await dlgOpen()), await text("dialog .error"));
+  }, wipe);
+
+  // every name the dialog can produce must be accepted by save_pdf (mirror of valid_name in lib.rs)
+  const rustOk = (n) => !/[\/\\]/.test(n) && !n.includes("..") && !n.startsWith(".") && n.length > 4 && n.toLowerCase().endsWith(".pdf");
+  await section("typed names are accepted by save_pdf (simulated)", async () => {
+    await openApp(); await js(`window.__names = []; window.__TAURI_INTERNALS__ = { invoke: async (c, b, o) => (__names.push(decodeURIComponent(o.headers["x-file-name"])), "ok") }`);
+    for (const typed of ["สรุปบทที่ 1", "a..b", ".สรุป", " . .x", "x.pdf.pdf", "สรุป 😀", "สรุป.", "พ.ศ.", "บท 1..pdf"]) {
+      await cardMenu("สมุด QA", "ส่งออก PDF"); await type("dialog input", typed);
+      if (await primaryDisabled()) { check(`typed "${typed}": export enabled`, false); await cancel(); continue; }
+      await submit(); await sleep(500); const name = await js("__names.at(-1)");
+      check(`${/\.(pdf)?$/.test(typed.replace(/\.pdf\.pdf$/, "")) ? "BUG-18 " : ""}typed "${typed}" sends a name save_pdf accepts`, rustOk(name) && !(await dlgOpen()), `sends "${name}"`);
+      if (await dlgOpen()) await cancel();
+    }
   }, wipe);
 
   await section("export dialog layout", async () => {
