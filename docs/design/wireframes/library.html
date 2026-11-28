@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>CEDT Notes — Wireframe: ไลบรารี (Library)</title>
+  <style>
+    :root {
+      --color-accent: #2563eb;
+      --color-accent-hover: #1d4ed8;
+      --color-accent-soft: rgba(37, 99, 235, 0.12);
+      --color-accent-contrast: #ffffff;
+      --color-danger: #dc2626;
+      --color-danger-soft: rgba(220, 38, 38, 0.12);
+
+      --bg-app: #f5f5f7;
+      --bg-sidebar: #eceef2;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: rgba(255, 255, 255, 0.9);
+      --bg-surface-hover: #f0f2f5;
+
+      --paper-bg: #fffefb;
+      --paper-rule-line: #d8e1ec;
+      --paper-grid-line: #e2e7ef;
+      --paper-grid-major: #cbd5e1;
+
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-tertiary: #848d9c;
+      --border-subtle: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+
+      --ink-primary: #1a1d24;
+      --ink-blue: #1d4ed8;
+      --ink-red: #dc2626;
+      --hl-yellow: #facc15;
+      --hl-cyan: #38bdf8;
+
+      --subject-blue: #2563eb;
+      --subject-orange: #ea580c;
+      --subject-pink: #db2777;
+      --subject-green: #059669;
+      --subject-purple: #7c3aed;
+      --subject-slate: #475569;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Helvetica Neue", "Noto Sans Thai", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-pill: 9999px;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.10);
+      --touch-min: 44px;
+      --sidebar-width: 260px;
+    }
+
+    [data-theme="dark"] {
+      --color-accent: #60a5fa;
+      --color-accent-hover: #3b82f6;
+      --color-accent-soft: rgba(96, 165, 250, 0.18);
+      --color-accent-contrast: #0b1120;
+      --color-danger: #f87171;
+      --color-danger-soft: rgba(248, 113, 113, 0.16);
+
+      --bg-app: #0f1117;
+      --bg-sidebar: #161922;
+      --bg-surface: #1d212d;
+      --bg-surface-elevated: rgba(29, 33, 45, 0.9);
+      --bg-surface-hover: #262b3a;
+
+      --paper-bg: #1c1e26;
+      --paper-rule-line: #2c3140;
+      --paper-grid-line: #272b38;
+      --paper-grid-major: #373d50;
+
+      --text-primary: #f3f4f6;
+      --text-secondary: #a1a8b8;
+      --text-tertiary: #6d7588;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+
+      --ink-primary: #f1f3f7;
+      --ink-blue: #60a5fa;
+      --ink-red: #f87171;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: var(--font-sans); background: var(--bg-app); color: var(--text-primary); -webkit-font-smoothing: antialiased; }
+
+    .app {
+      display: flex;
+      min-height: 100vh;
+      width: 100%;
+    }
+
+    /* ===== Sidebar (Landscape >= 900px) ===== */
+    .sidebar {
+      width: var(--sidebar-width);
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      display: flex;
+      flex-direction: column;
+      padding: 20px 14px 16px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 4px 8px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--color-accent);
+      color: var(--color-accent-contrast);
+      display: grid;
+      place-items: center;
+    }
+    .brand-title { font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand-sub { font-size: 11px; color: var(--text-secondary); font-weight: 500; }
+
+    .sidebar-section-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 0 10px;
+      margin-bottom: 4px;
+    }
+
+    .subject-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      flex: 1;
+    }
+
+    .subject-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: var(--touch-min);
+      padding: 0 12px;
+      border-radius: var(--radius-md);
+      border: none;
+      background: transparent;
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+    }
+    .subject-item:hover { background: var(--bg-surface-hover); }
+    .subject-item.is-active {
+      background: var(--color-accent-soft);
+      color: var(--color-accent);
+      font-weight: 600;
+    }
+    .subject-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+    .subject-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subject-count {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-tertiary);
+      padding: 2px 7px;
+      border-radius: var(--radius-pill);
+      background: var(--border-subtle);
+    }
+    .subject-item.is-active .subject-count {
+      color: var(--color-accent);
+      background: rgba(37, 99, 235, 0.14);
+    }
+
+    .sidebar-footer {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    /* ===== Buttons ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: var(--touch-min);
+      min-width: var(--touch-min);
+      padding: 0 16px;
+      border-radius: var(--radius-md);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-primary {
+      background: var(--color-accent);
+      color: var(--color-accent-contrast);
+    }
+    .btn-secondary {
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      border-color: var(--border-subtle);
+    }
+    .btn-ghost {
+      background: transparent;
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+    .btn-icon {
+      padding: 0;
+      width: var(--touch-min);
+      height: var(--touch-min);
+      border-radius: var(--radius-sm);
+    }
+    .btn-danger-ghost { color: var(--color-danger); }
+    .btn-danger-ghost:hover { background: var(--color-danger-soft); }
+
+    /* ===== Portrait Top & Chip Bar (hidden on Landscape) ===== */
+    .portrait-chrome { display: none; }
+
+    /* ===== Main Content ===== */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    .main-header {
+      height: 72px;
+      padding: 0 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--bg-surface-elevated);
+      backdrop-filter: blur(16px);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+
+    .header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .header-title { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .header-badge {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-surface-hover);
+      color: var(--text-secondary);
+    }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+
+    .grid-wrap {
+      padding: 24px 28px 36px;
+      flex: 1;
+    }
+
+    .notebook-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    /* ===== Notebook Card ===== */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      cursor: pointer;
+    }
+
+    .card-cover {
+      display: flex;
+      aspect-ratio: 1 / 1.15;
+      border-bottom: 1px solid var(--border-subtle);
+      background: var(--paper-bg);
+      position: relative;
+    }
+    .card-spine {
+      width: 10px;
+      flex-shrink: 0;
+    }
+    .card-preview {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    .card-preview svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .card-body {
+      padding: 12px 8px 10px 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+    }
+    .card-info { flex: 1; min-width: 0; }
+    .card-title {
+      font-size: 16px;
+      font-weight: 600;
+      line-height: 1.3;
+      color: var(--text-primary);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      margin-bottom: 6px;
+    }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .meta-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-weight: 500;
+    }
+    .meta-dot { width: 7px; height: 7px; border-radius: 50%; }
+
+    /* ===== Portrait Responsive (< 900px) ===== */
+    @media (max-width: 899px) {
+      .sidebar { display: none; }
+      .main-header { display: none; }
+      .portrait-chrome {
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-surface-elevated);
+        backdrop-filter: blur(16px);
+        border-bottom: 1px solid var(--border-subtle);
+        position: sticky;
+        top: 0;
+        z-index: 20;
+      }
+      .portrait-top {
+        height: 60px;
+        padding: 0 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .chip-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 16px 12px;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: var(--touch-min);
+        padding: 0 14px;
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border-subtle);
+        background: var(--bg-surface);
+        color: var(--text-primary);
+        font-size: 14px;
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+        cursor: pointer;
+      }
+      .chip.is-active {
+        background: var(--color-accent-soft);
+        border-color: var(--color-accent);
+        color: var(--color-accent);
+        font-weight: 600;
+      }
+      .grid-wrap { padding: 18px 16px 28px; }
+      .portrait-subhead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 14px;
+      }
+      .portrait-subhead h2 { font-size: 20px; font-weight: 700; }
+      .notebook-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .notebook-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    /* Hide portrait subhead on landscape */
+    .portrait-subhead { display: none; }
+    @media (max-width: 899px) { .portrait-subhead { display: flex; } }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- ===== Landscape Sidebar ===== -->
+    <aside class="sidebar" aria-label="รายวิชา">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">CEDT Notes</div>
+          <div class="brand-sub">สมุดโน้ต Apple Pencil</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="sidebar-section-label">คลังสมุด</div>
+        <div class="subject-list">
+          <button class="subject-item" data-subject="all">
+            <span class="subject-dot" style="background: var(--subject-slate)"></span>
+            <span class="subject-name">สมุดทั้งหมด</span>
+            <span class="subject-count">6</span>
+          </button>
+          <button class="subject-item is-active" data-subject="math2">
+            <span class="subject-dot" style="background: var(--subject-blue)"></span>
+            <span class="subject-name">Math II</span>
+            <span class="subject-count">3</span>
+          </button>
+          <button class="subject-item" data-subject="signal">
+            <span class="subject-dot" style="background: var(--subject-orange)"></span>
+            <span class="subject-name">Signals &amp; Systems</span>
+            <span class="subject-count">2</span>
+          </button>
+          <button class="subject-item" data-subject="discrete">
+            <span class="subject-dot" style="background: var(--subject-green)"></span>
+            <span class="subject-name">Discrete Math</span>
+            <span class="subject-count">1</span>
+          </button>
+          <button class="subject-item" data-subject="cedt">
+            <span class="subject-dot" style="background: var(--subject-pink)"></span>
+            <span class="subject-name">CEDT Lab</span>
+            <span class="subject-count">0</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="btn btn-secondary" style="width:100%; justify-content:flex-start;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          เพิ่มรายวิชา
+        </button>
+        <button class="btn btn-ghost" id="themeBtnSide" style="width:100%; justify-content:flex-start;">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="theme-label">โหมดมืด (Dark)</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ===== Main Workspace ===== -->
+    <main class="main">
+      <!-- Landscape Header -->
+      <header class="main-header">
+        <div class="header-left">
+          <span class="subject-dot" style="background: var(--subject-blue); width:12px; height:12px;"></span>
+          <h1 class="header-title">Math II</h1>
+          <span class="header-badge">3 สมุด</span>
+        </div>
+        <div class="header-actions">
+          <button class="btn btn-ghost btn-icon" title="เปลี่ยนชื่อวิชา" aria-label="เปลี่ยนชื่อวิชา">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+          </button>
+          <button class="btn btn-ghost btn-icon btn-danger-ghost" title="ลบวิชา" aria-label="ลบวิชา">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </button>
+          <button class="btn btn-primary">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            สมุดใหม่
+          </button>
+        </div>
+      </header>
+
+      <!-- Portrait Header + Subject Chips -->
+      <div class="portrait-chrome">
+        <div class="portrait-top">
+          <div class="brand" style="padding:0;">
+            <div class="brand-icon" aria-hidden="true">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </div>
+            <div class="brand-title">CEDT Notes</div>
+          </div>
+          <div class="header-actions">
+            <button class="btn btn-ghost btn-icon" id="themeBtnTop" aria-label="สลับธีม">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            </button>
+            <button class="btn btn-primary">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+              สมุดใหม่
+            </button>
+          </div>
+        </div>
+        <div class="chip-bar" role="tablist" aria-label="กรองตามรายวิชา">
+          <button class="chip"><span class="subject-dot" style="background: var(--subject-slate)"></span>ทั้งหมด (6)</button>
+          <button class="chip is-active"><span class="subject-dot" style="background: var(--subject-blue)"></span>Math II (3)</button>
+          <button class="chip"><span class="subject-dot" style="background: var(--subject-orange)"></span>Signals &amp; Systems (2)</button>
+          <button class="chip"><span class="subject-dot" style="background: var(--subject-green)"></span>Discrete Math (1)</button>
+          <button class="chip" style="border-style:dashed; color:var(--text-secondary);">+ เพิ่มวิชา</button>
+        </div>
+      </div>
+
+      <!-- Notebook Grid -->
+      <section class="grid-wrap">
+        <div class="portrait-subhead">
+          <h2>Math II · 3 สมุด</h2>
+          <div style="display:flex; gap:4px;">
+            <button class="btn btn-ghost btn-icon" aria-label="แก้ไขชื่อวิชา">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+            </button>
+            <button class="btn btn-ghost btn-icon btn-danger-ghost" aria-label="ลบวิชา">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="notebook-grid">
+          <!-- Card 1 -->
+          <article class="card">
+            <div class="card-cover">
+              <div class="card-spine" style="background: var(--subject-blue)"></div>
+              <div class="card-preview">
+                <svg viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <pattern id="g1" width="16" height="16" patternUnits="userSpaceOnUse">
+                      <path d="M 16 0 L 0 0 0 16" fill="none" stroke="var(--paper-grid-line)" stroke-width="0.9"/>
+                    </pattern>
+                  </defs>
+                  <rect width="240" height="280" fill="url(#g1)"/>
+                  <rect x="20" y="24" width="110" height="12" rx="3" fill="var(--hl-yellow)" opacity="0.45"/>
+                  <text x="22" y="34" font-size="11" font-weight="700" fill="var(--ink-primary)">Double Integrals</text>
+                  <path d="M24 62 Q42 54 64 62 T108 60 M24 82 L145 82" stroke="var(--ink-primary)" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+                  <text x="26" y="106" font-size="13" fill="var(--ink-blue)" font-style="italic">∬_R f(x,y) r dr dθ</text>
+                  <g transform="translate(150, 130)">
+                    <line x1="-45" y1="35" x2="55" y2="35" stroke="var(--text-tertiary)" stroke-width="1.2"/>
+                    <line x1="0" y1="80" x2="0" y2="-20" stroke="var(--text-tertiary)" stroke-width="1.2"/>
+                    <path d="M0 35 L38 35 A38 38 0 0 0 0 -3 Z" fill="var(--hl-cyan)" opacity="0.32" stroke="var(--ink-blue)" stroke-width="1.6"/>
+                  </g>
+                  <path d="M24 226 Q65 220 112 228 M24 244 Q82 238 158 245" stroke="var(--ink-primary)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="card-info">
+                <div class="card-title">Week 05: Double Integrals &amp; Polar</div>
+                <div class="card-meta">
+                  <span class="meta-tag"><span class="meta-dot" style="background: var(--subject-blue)"></span>Math II</span>
+                  <span>12 หน้า</span>
+                  <span>10 นาทีที่แล้ว</span>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-icon" aria-label="เมนูสมุด">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 2 -->
+          <article class="card">
+            <div class="card-cover">
+              <div class="card-spine" style="background: var(--subject-blue)"></div>
+              <div class="card-preview">
+                <svg viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg">
+                  <g stroke="var(--paper-rule-line)" stroke-width="1">
+                    <line x1="0" y1="48" x2="240" y2="48"/><line x1="0" y1="76" x2="240" y2="76"/>
+                    <line x1="0" y1="104" x2="240" y2="104"/><line x1="0" y1="132" x2="240" y2="132"/>
+                    <line x1="0" y1="160" x2="240" y2="160"/><line x1="0" y1="188" x2="240" y2="188"/>
+                    <line x1="0" y1="216" x2="240" y2="216"/><line x1="0" y1="244" x2="240" y2="244"/>
+                  </g>
+                  <text x="24" y="38" font-size="11" font-weight="700" fill="var(--ink-primary)">แบบฝึกหัด Midterm Set 1</text>
+                  <text x="24" y="68" font-size="11" fill="var(--ink-primary)">1) ∇f(x,y) = (2xy, x² - 3y²)</text>
+                  <text x="24" y="96" font-size="11" fill="var(--ink-blue)">D_u f = ∇f · u</text>
+                  <rect x="20" y="114" width="128" height="14" rx="3" fill="var(--hl-yellow)" opacity="0.4"/>
+                  <text x="24" y="125" font-size="11" fill="var(--ink-red)">Ans: max = √13</text>
+                  <path d="M24 156 Q80 148 165 157 M24 184 Q70 179 140 185" stroke="var(--ink-primary)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="card-info">
+                <div class="card-title">โจทย์ทบทวน Midterm — Partial Derivatives</div>
+                <div class="card-meta">
+                  <span class="meta-tag"><span class="meta-dot" style="background: var(--subject-blue)"></span>Math II</span>
+                  <span>8 หน้า</span>
+                  <span>เมื่อวาน</span>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-icon" aria-label="เมนูสมุด">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 3 -->
+          <article class="card">
+            <div class="card-cover">
+              <div class="card-spine" style="background: var(--subject-blue)"></div>
+              <div class="card-preview">
+                <svg viewBox="0 0 240 280" xmlns="http://www.w3.org/2000/svg">
+                  <rect width="240" height="280" fill="url(#g1)"/>
+                  <text x="22" y="34" font-size="11" font-weight="700" fill="var(--ink-primary)">Taylor Series &amp; Convergence</text>
+                  <text x="24" y="66" font-size="12" fill="var(--ink-primary)">Σ a_n (x - c)^n</text>
+                  <path d="M24 115 C55 65, 85 165, 120 115 C155 65, 185 155, 215 110" stroke="var(--ink-blue)" stroke-width="2" fill="none" stroke-linecap="round"/>
+                  <path d="M24 115 L218 115" stroke="var(--text-tertiary)" stroke-width="1" stroke-dasharray="4 3"/>
+                  <text x="24" y="178" font-size="11" fill="var(--ink-red)">Ratio Test: L &lt; 1 ✓</text>
+                </svg>
+              </div>
+            </div>
+            <div class="card-body">
+              <div class="card-info">
+                <div class="card-title">Week 01–03: Sequences &amp; Series</div>
+                <div class="card-meta">
+                  <span class="meta-tag"><span class="meta-dot" style="background: var(--subject-blue)"></span>Math II</span>
+                  <span>16 หน้า</span>
+                  <span>3 วันที่แล้ว</span>
+                </div>
+              </div>
+              <button class="btn btn-ghost btn-icon" aria-label="เมนูสมุด">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+              </button>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const root = document.documentElement;
+    const params = new URLSearchParams(location.search);
+    if (params.get('theme') === 'dark') root.setAttribute('data-theme', 'dark');
+    function toggleTheme() {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      document.querySelectorAll('.theme-label').forEach(el => {
+        el.textContent = next === 'dark' ? 'โหมดสว่าง (Light)' : 'โหมดมืด (Dark)';
+      });
+    }
+    document.getElementById('themeBtnSide')?.addEventListener('click', toggleTheme);
+    document.getElementById('themeBtnTop')?.addEventListener('click', toggleTheme);
+  </script>
+</body>
+</html>
