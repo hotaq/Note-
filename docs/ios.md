@@ -10,7 +10,7 @@
 ## ค่าที่ตั้งไว้
 - `src-tauri/gen/apple/` คือโปรเจกต์ Xcode ที่ `tauri ios init` สร้าง (commit ไว้แล้ว ไม่ต้อง init ซ้ำ)
 - iPad อย่างเดียว: `TARGETED_DEVICE_FAMILY: "2"` ใน `gen/apple/project.yml` และรองรับทั้ง 4 ทิศ (แนวตั้ง/แนวนอน) ใน `Info.plist`
-- iOS ขั้นต่ำ **15.0** (`bundle.iOS.minimumSystemVersion` ใน `tauri.conf.json` และ `deploymentTarget` ใน `project.yml`): ชื่อสมุดอัตโนมัติใช้ `Intl.Segmenter` (iOS 14.5+) และ Xcode 27 รองรับต่ำสุด 15.0
+- iOS ขั้นต่ำ **18.0** (`bundle.iOS.minimumSystemVersion` ใน `tauri.conf.json`, `deploymentTarget` ใน `project.yml` และ `IPHONEOS_DEPLOYMENT_TARGET` ใน `project.pbxproj`): ตัวอ่าน PDF (`pdfjs-dist` legacy build, ฟีเจอร์นำเข้า PDF) รองรับ Safari 18+ ตาม FAQ ของ pdf.js — เวอร์ชันต่ำกว่านั้นมี syntax/API ที่ pdf.js ใช้ไม่ครบ (เจ้าของเลือกขยับจาก 15.0 ใน PR #16, BUG-31); ผลคือรองรับ iPad ที่อัปเดตเป็น iPadOS 18 ได้ (ประมาณรุ่นปี 2018 ขึ้นไป)
 - Bundle identifier: `com.goffuytt.tauriipad` (เดียวกับ desktop) ชื่อที่แสดง: `CEDT Notes`
 - `src-tauri/Info.ios.plist` (`UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`) ถูก merge เข้า Info.plist ตอน `tauri ios build/dev` — ถ้าเปิด Xcode แล้วกด Run เองจะไม่ผ่านขั้นนี้ ให้สั่งผ่าน CLI เสมอ
 - ถ้าแก้ `project.yml` ให้รัน `xcodegen generate` ใน `src-tauri/gen/apple`

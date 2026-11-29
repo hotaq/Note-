@@ -1,7 +1,7 @@
 // Imported PDFs (spec §4.3–4.4): reading on import, page images on demand.
 // pdf.js loads on first use (own chunk) and its worker is bundled, so this works offline.
-// Legacy build (pdf.js supports it on Safari 18+): where it can't load (older iPadOS, a chunk failing to load),
-// import says so (PDF_ERR.engine) instead of calling the file damaged; the rest of the app keeps working.
+// Legacy build: pdf.js supports it on Safari 18+, hence the app's minimum iOS 18.0. If it can't load (a chunk
+// failing to load), import says so (PDF_ERR.engine) instead of calling the file damaged.
 // ponytail: no CMaps / standard-font data / wasm (JPEG 2000) bundled — rare in lecture PDFs (embedded fonts);
 // copy them from pdfjs-dist into public/ and pass cMapUrl/standardFontDataUrl/wasmUrl if a file renders wrong.
 import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
@@ -18,6 +18,18 @@ async function openPdf(data: Uint8Array, signal?: AbortSignal) {
   return task.promise;
 }
 
+// pdf.js paces on-screen rendering with requestAnimationFrame, which never fires in a hidden window (BUG-32); the
+// "print" intent avoids it but drops annotations not flagged for printing (BUG-36). So while a page renders, a frame
+// request runs at once when the window is hidden, else on the next frame or a timer (window hidden after asking).
+let rendering = 0, realRaf = window.requestAnimationFrame;
+function frameOrTimer(cb: FrameRequestCallback) {
+  if (document.hidden) return queueMicrotask(() => cb(performance.now())), 0;
+  let done = false;
+  const go = (t: number) => { if (!done) done = true, cb(t); };
+  setTimeout(() => go(performance.now()), 50);
+  return realRaf(go);
+}
+
 // Page image at ≤2× the paper size (sharp at 100–200% zoom), capped at 5 MP for the WKWebView canvas limit
 // ponytail: blurry beyond ~200% zoom; re-render the visible part at zoom if that matters
 async function renderPage(page: PDFPageProxy): Promise<Blob> {
@@ -26,15 +38,19 @@ async function renderPage(page: PDFPageProxy): Promise<Blob> {
   const viewport = page.getViewport({ scale: s }), canvas = document.createElement("canvas");
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
+  if (!rendering++) {
+    realRaf = window.requestAnimationFrame;
+    window.requestAnimationFrame = frameOrTimer;
+  }
   try {
-    // "print": no requestAnimationFrame, so an export keeps going while the window is hidden (BUG-32)
-    await page.render({ canvas, viewport, intent: "print" }).promise;
+    await page.render({ canvas, viewport }).promise;
     const blob = (type: string, q: number) => new Promise<Blob | null>((res) => canvas.toBlob(res, type, q));
     let out = await blob("image/webp", 0.86);
     if (out?.type !== "image/webp") out = await blob("image/jpeg", 0.88); // Safari can't encode WebP
     if (!out) throw new Error("แปลงหน้า PDF เป็นภาพไม่ได้");
     return out;
   } finally {
+    if (!--rendering) window.requestAnimationFrame = realRaf;
     canvas.width = canvas.height = 0; // free the pixels now (iPad memory)
     page.cleanup();
   }

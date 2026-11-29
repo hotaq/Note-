@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const OUT = process.argv[2];
-const URL = "http://localhost:1420/";
+const URL = process.env.APP_URL ?? "http://localhost:1420/";
 const PORT = 9333;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
@@ -514,8 +514,10 @@ try {
     const A4 = [595.28, 841.89], SLIDE = [960, 540];
     const file = (bytes, name) => new File([bytes], name, { type: "application/pdf" });
     const latin1 = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+    // bytes → one char per byte (TextDecoder("latin1") is windows-1252 and would change 0x80–0x9F)
+    const bin = (u8) => { let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return s; };
     // Standard security handler with an unknown user password → pdf.js PasswordException
-    const locked = new TextDecoder("latin1").decode(await pdf([A4])).replace(/trailer\n<< (.*) >>/, (m, d) => "trailer\n<< " + d +
+    const locked = bin(await pdf([A4])).replace(/trailer\n<< (.*) >>/, (m, d) => "trailer\n<< " + d +
       " /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 /P -44 /O <" + "ab".repeat(32) + "> /U <" + "cd".repeat(32) + "> >> /ID [<" + "01".repeat(16) + "> <" + "01".repeat(16) + ">] >>");
     const tiny = await jpeg(8, 8, 0);
     const big = new Uint8Array(51 * 1048576); big.set(latin1("%PDF-1.4\n"));
@@ -528,6 +530,16 @@ try {
       locked: file(latin1(locked), "Locked_Exam.pdf"),
       big: file(big, "Huge_Scan.pdf"),
       pages151: file(jpegPdf(Array.from({ length: 151 }, () => ({ jpeg: tiny, width: 8, height: 8 }))), "All_Lectures.pdf"),
+      // a blue square annotation that is not flagged for printing (/F 0): shown on screen, dropped by the print intent
+      // (added as an incremental update: page object 3 rewritten, new xref section → offsets stay valid)
+      annot: await (async () => {
+        const base = bin(await pdf([A4])), prev = base.match(/startxref\n(\d+)/)[1];
+        const page = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R" +
+          " /Annots [<< /Type /Annot /Subtype /Square /Rect [50 557 200 617] /C [0 0 1] /IC [0 0 1] /F 0 >>] >>\nendobj\n";
+        const xref = base.length + page.length;
+        return file(latin1(base + page + "xref\n3 1\n" + String(base.length).padStart(10, "0") + " 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Prev " + prev +
+          " >>\nstartxref\n" + xref + "\n%%EOF\n"), "annot.pdf");
+      })(),
     };
   })()`);
   await makePdfs();
@@ -778,12 +790,13 @@ try {
   const slidesDoc = (await rawNb("Lecture Slides 16x9")).pages[0].pdf.docId;
   await evaluate(`new Promise((res) => { const r = indexedDB.open("cedt-notes"); r.onsuccess = () => { const tx = r.result.transaction("kv", "readwrite");
     for (const i of [1, 2]) tx.objectStore("kv").put("stale", "pdf:${slidesDoc}:p:" + i); tx.oncomplete = () => { r.result.close(); res(); }; }; })`);
-  await evaluate("window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0");
+  await evaluate(`window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true })`);
   await click("เมนูสมุด Lecture Slides 16x9");
   await clickText(".popover .menu-item", "ส่งออก PDF");
   await clickText("dialog .primary-btn", "ส่งออก PDF");
   const hiddenDone = await waitFor("window.__blob?.type === 'application/pdf'", 10000);
-  await evaluate("window.requestAnimationFrame = window.__raf");
+  await evaluate("window.requestAnimationFrame = window.__raf; delete document.hidden");
   check("BUG-32 export renders PDF pages without animation frames (hidden window)", hiddenDone && boxes(await exported()).split(" ").length === 4);
   await sleep(800);
   const workers = async () => (await send("Target.getTargets")).targetInfos.filter((t) => t.type === "worker").length;
@@ -800,10 +813,17 @@ try {
   const engineMsg = await errorText();
   await send("Network.setBlockedURLs", { urls: [] });
   await send("Network.setCacheDisabled", { cacheDisabled: false });
-  check("BUG-34 engine can't load → its own message, nothing stored", engineMsg === "เปิดตัวอ่าน PDF ไม่ได้ — ลองปิดแล้วเปิดแอปใหม่ (ตัวอ่าน PDF ต้องใช้ iPadOS 18 ขึ้นไป)" && !(await savedNbs()).some((n) => n.title === "Week05 Fourier (4)"), engineMsg);
+  check("BUG-34 engine can't load → its own message, nothing stored", engineMsg === "เปิดตัวอ่าน PDF ไม่ได้ — ลองปิดแล้วเปิดแอปใหม่" && !(await savedNbs()).some((n) => n.title === "Week05 Fourier (4)"), engineMsg);
   await shot("pdf-import-error-engine.png");
   await reload(); // a failed module load stays failed until the app restarts (what the message says)
   await makePdfs();
+  // BUG-36: annotations drawn in the PDF (not flagged for printing) still show
+  await pick("annot");
+  check("BUG-36 annotated PDF imports", (await imported("annot")) && (await bgLoaded(794, 1123)));
+  const annotPx = await px(await geoPage(794, 1123), 167, 340);
+  check("BUG-36 PDF annotation (no print flag) is drawn", annotPx[2] > 150 && annotPx[0] < 90 && annotPx[1] < 90, JSON.stringify(annotPx));
+  await shot("pdf-import-annotation.png");
+  await back();
 
   // AC-PDF-IMP-08: wrong / broken / locked / too big / too many pages / storage full → reason + เลือกไฟล์อื่น, nothing stored
   const keys1 = (await pdfKeys()).length, nbs1 = (await savedNbs()).length;
