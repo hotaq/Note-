@@ -64,6 +64,13 @@ try {
   const cards = () => evaluate("[...document.querySelectorAll('.card h3')].map((h) => h.textContent)");
   const openNb = (title) => clickText(".card h3", title);
   const back = async () => { await click("กลับไปไลบรารี"); await sleep(250); };
+  const day = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(new Date());
+  const savedNbs = () => evaluate(String.raw`new Promise((res) => { const r = indexedDB.open("cedt-notes");
+    r.onsuccess = () => { const q = r.result.transaction("kv").objectStore("kv").getAll(IDBKeyRange.bound("nb:", "nb:￿"));
+      q.onsuccess = () => { r.result.close(); res(q.result.map((n) => ({ title: n.title, subjectId: n.subjectId, bg: n.pages[0].bg }))); }; }; })`);
+  const savedNb = async (title) => (await savedNbs()).find((n) => n.title === title);
+  const dialogOpen = () => evaluate("document.querySelector('dialog')?.open ?? false");
+  const renameTo = async (from, to) => { await click(`แก้ไขชื่อสมุด ${from}`); await sleep(150); await typeInto("dialog input", to); await clickText("dialog .primary-btn", "บันทึก"); };
   const saveBtnDisabled = () => evaluate("document.querySelector('dialog .primary-btn').disabled");
   const click = (label) => evaluate(`document.querySelector('[aria-label="${label}"]').click()`);
   // paper → screen mapping (mirrors fitView in App.tsx)
@@ -141,15 +148,22 @@ try {
   await clickText("dialog .primary-btn", "บันทึก");
   check("subjects in sidebar", (await evaluate("[...document.querySelectorAll('.side-item .name')].map((e) => e.textContent).join('|')")) === "สมุดทั้งหมด|Math II|Signals & Systems|Discrete Math");
 
-  // AC-LIB-04: new notebook in the selected subject with grid paper → opens the editor
+  // AC-QCR-01/02: one tap (no dialog) creates a notebook in the filtered subject with an auto title, grid paper by default
   await clickText(".side-item", "Math II");
   await clickText(".lib-top .cta-btn", "สมุดใหม่");
-  check("notebook save disabled when empty", await saveBtnDisabled());
+  check("AC-QCR-01 + สมุดใหม่: no dialog, editor opens", !(await dialogOpen()) && (await strokes()) === 0);
+  check("AC-QCR-02 auto title <วิชา> · <วัน เดือน>", (await evaluate("document.querySelector('.nb-title').textContent")) === `Math II · ${day}`);
+  const qc = await savedNb(`Math II · ${day}`);
+  check("AC-QCR-02/03 bound to Math II, grid by default, stored right away", !!qc && qc.subjectId !== null && qc.bg === "grid", JSON.stringify(qc));
+  await shot("quick-create-editor.png");
+  // AC-QCR-04: rename later from the editor title; blank names still rejected; no paper choice in the dialog
+  await click(`แก้ไขชื่อสมุด Math II · ${day}`); await sleep(150);
+  check("AC-QCR-04 rename dialog only (no paper choice)", (await evaluate("document.querySelector('dialog h2').textContent")) === "เปลี่ยนชื่อ / ย้ายวิชา" && !(await evaluate("document.querySelector('dialog [role=radio]')")));
+  await typeInto("dialog input", "   ");
+  check("AC-QCR-04 blank name rejected", await saveBtnDisabled());
   await typeInto("dialog input", "Week 05: Double Integrals");
-  check("default subject = filtered subject", (await evaluate("document.querySelector('dialog select').selectedOptions[0].textContent")) === "Math II");
-  await clickText("dialog .primary-btn", "สร้างสมุด");
-  check("new notebook opens editor", (await strokes()) === 0);
-  check("editor shows title", (await evaluate("document.querySelector('.nb-title').textContent")) === "Week 05: Double Integrals");
+  await clickText("dialog .primary-btn", "บันทึก");
+  check("editor shows renamed title", (await evaluate("document.querySelector('.nb-title').textContent")) === "Week 05: Double Integrals");
   check("AC-EDT-07 one top row in landscape (≤ 64px), capsule inside it", await evaluate(`(() => { const t = document.querySelector(".topbar").getBoundingClientRect(), c = document.querySelector(".toolbar").getBoundingClientRect();
     return t.height <= 64 && c.top >= t.top && c.bottom <= t.bottom; })()`));
   check("AC-EDT-09 zoom + pages in one bottom capsule, above the paper stage", await evaluate(`(() => { const d = document.querySelector(".dock"), s = document.querySelector(".stage").getBoundingClientRect();
@@ -236,8 +250,10 @@ try {
   // More notebooks for the library view
   await clickText(".side-item", "Signals & Systems");
   await clickText(".lib-top .cta-btn", "สมุดใหม่");
-  await typeInto("dialog input", "Fourier Series");
-  await clickText("dialog .primary-btn", "สร้างสมุด");
+  await renameTo(`Signals & Systems · ${day}`, "Fourier Series");
+  // AC-QCR-03: the last paper picked in the editor becomes the default for the next notebook
+  await click("พื้นหลังกระดาษ");
+  await clickText(".popover .menu-item", "เส้นบรรทัด");
   let g2 = await geo();
   await click("สีน้ำเงิน");
   await pen(range(120, (t) => [120 + t * 560, 300 - 90 * Math.sin(t * Math.PI * 6), 0.6]), g2);
@@ -246,9 +262,8 @@ try {
   await back();
   await clickText(".side-item", "Math II");
   await clickText(".lib-top .cta-btn", "สมุดใหม่");
-  await typeInto("dialog input", "Midterm review");
-  await clickText("dialog [role=radio]", "เส้นบรรทัด");
-  await clickText("dialog .primary-btn", "สร้างสมุด");
+  check("AC-QCR-03 next notebook opens on the last paper (ruled)", (await savedNb(`Math II · ${day}`))?.bg === "ruled");
+  await renameTo(`Math II · ${day}`, "Midterm review");
   g2 = await geo();
   for (const y of [160, 232, 304]) await pen(cursive(110, y, 400), g2);
   await back();
@@ -423,6 +438,27 @@ try {
   await clickText("dialog button", "แชร์");
   check("NotAllowedError is shown, app keeps working", (await evaluate("document.querySelector('dialog .error')?.textContent ?? ''")).includes("แชร์ไม่สำเร็จ") && (await shareBtn()));
   await clickText("dialog .secondary-btn", "ปิด");
+  // AC-QCR-05: + then reload at once keeps the notebook; AC-QCR-02: "โน้ต · วัน" in ทั่วไป, then " (2)"; AC-QCR-03 survives reload
+  await clickText(".side-item", "สมุดทั้งหมด");
+  await clickText(".lib-top .cta-btn", "สมุดใหม่");
+  await reload();
+  check("AC-QCR-05 new notebook survives an immediate reload", (await cards()).includes(`โน้ต · ${day}`));
+  check("AC-QCR-03 last paper remembered after reload", (await evaluate(`localStorage.getItem("cedt-notes:lastBg")`)) === "ruled");
+  await clickText(".lib-top .cta-btn", "สมุดใหม่");
+  check("AC-QCR-02 same day again → (2)", (await evaluate("document.querySelector('.nb-title').textContent")) === `โน้ต · ${day} (2)`);
+  const dup = await savedNb(`โน้ต · ${day} (2)`);
+  check("AC-QCR-02 ทั่วไป = no subject; ruled kept after reload", dup?.subjectId === null && dup?.bg === "ruled", JSON.stringify(dup));
+  await back();
+  await shot("quick-create-duplicate.png");
+  // AC-QCR-01: + สร้างสมุดเล่มแรก in an empty subject
+  await clickText(".side-item", "Discrete Math");
+  await shot("quick-create-empty.png");
+  await clickText(".empty .cta-btn", "สร้างสมุดเล่มแรก");
+  check("AC-QCR-01 first-notebook button: no dialog, editor opens", !(await dialogOpen()) && (await evaluate("document.querySelector('.nb-title').textContent")) === `Discrete Math · ${day}`);
+  await shot("quick-create-first.png");
+  await back();
+  await clickText(".side-item", "สมุดทั้งหมด");
+
   // BUG-25: the title clamp sits on an inner span (WebKit ignores -webkit-line-clamp on <button>)
   await openNb("Week 05");
   check("BUG-25 title ellipsis on inner span", await evaluate(`(() => { const sp = document.querySelector("button.nb-title > span");
