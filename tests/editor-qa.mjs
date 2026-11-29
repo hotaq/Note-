@@ -1678,6 +1678,81 @@ try {
     check("transaction aborted late -> toast, no editor, nothing stored", (await text(".toast")).includes("บันทึกไม่สำเร็จ") && !(await has("canvas[data-strokes]")) && (await notebooks()).length === 0 && (await titles()).length === 0);
   }, wipe);
 
+  await section("AC-QCR-02 BUG-29 repeated taps around a slow write", async () => {
+    for (const gaps of [[150], [40, 40, 40, 40], [390], [398], [404], [420], [800]]) {
+      await wipe(); await dbPut([["subjects", SUBJ]]); await load(); await slowWrites(400);
+      await tap(q(".lib-top .cta-btn"), gaps[0]);
+      for (const g of [...gaps.slice(1), 0]) if (await center(q(".lib-top .cta-btn"))) await tap(q(".lib-top .cta-btn"), g);
+      await sleep(1600);
+      const t = (await notebooks()).map((n) => n.title);
+      check(`400ms write, taps spaced ${gaps.join("/")}ms: exactly one notebook, editor open`, t.length === 1 && (await has("canvas[data-strokes]")), JSON.stringify(t));
+    }
+    await wipe(); await dbPut([["subjects", SUBJ]]); await load(); await slowWrites(400);
+    await tap(q(".empty .cta-btn"), 100); await tap(q(".lib-top .cta-btn"), 100); await tap(q(".empty .cta-btn") + " ?? " + q(".lib-top .cta-btn"), 0); await sleep(1400);
+    check("empty-state button and header button together: one notebook", (await notebooks()).length === 1, JSON.stringify((await notebooks()).map((n) => n.title)));
+    await back(); await newNb(); await sleep(900);
+    check("flag released after success: the next tap creates (2)", (await notebooks()).length === 2 && new Set((await notebooks()).map((n) => n.title)).size === 2);
+  }, wipe);
+
+  await section("AC-QCR-05 BUG-29 failure releases the guard", async () => {
+    const day = await today();
+    await dbPut([["subjects", SUBJ]]); await load();
+    await failWrites();
+    for (let i = 0; i < 3; i++) await newNb();
+    check("3 immediate failures: nothing stored, still in library", (await notebooks()).length === 0 && (await has(".library")) && (await text(".toast")).includes("บันทึกไม่สำเร็จ"));
+    await healWrites(); await newNb();
+    check("after immediate failures the next tap creates one notebook", (await has("canvas[data-strokes]")) && (await notebooks()).length === 1 && (await latest()).title === `โน้ต · ${day}`);
+    await back();
+    await slowWrites(400, true);
+    await tap(q(".lib-top .cta-btn"), 150); await tap(q(".lib-top .cta-btn"), 100); await sleep(900);
+    check("slow failure with a second tap: toast, nothing added", (await notebooks()).length === 1 && (await has(".library")) && (await text(".toast")).includes("บันทึกไม่สำเร็จ"));
+    await tap(q(".lib-top .cta-btn"), 900);
+    check("a second slow failure is still handled (guard not stuck)", (await notebooks()).length === 1 && (await has(".library")));
+    await js("IDBDatabase.prototype.transaction = window.__tx"); await newNb();
+    check("after slow failures the next tap creates (2)", (await has("canvas[data-strokes]")) && (await notebooks()).length === 2 && (await latest()).title === `โน้ต · ${day} (2)`, (await latest()).title);
+  }, wipe);
+
+  await section("BUG-29 side check: open a card while the write is in flight", async () => {
+    await dbPut([["subjects", SUBJ], ["nb:x", mkNb("x", "เดิม", "s1")]]); await load(); await slowWrites(1500);
+    await tap(q(".lib-top .cta-btn"), 150);
+    await openCard("เดิม"); const first = await text(".nb-title");
+    await pen(line(100, 200, 500, 200)); await sleep(3500);
+    info("tap +, then open an old card during a 1.5s write", `opened "${first}", editor now "${await text(".nb-title")}", old notebook strokes=${(await dbGet("nb:x")).pages[0].strokes.length}, notebooks=${(await notebooks()).length}`);
+    check("ink drawn in the old card during that window is not lost", (await dbGet("nb:x")).pages[0].strokes.length === 1);
+  }, wipe);
+
+  await section("AC-QCR-02 BUG-30 long emoji / ZWJ / Thai subject names", async () => {
+    const day = await today();
+    for (const name of ["a" + "😀".repeat(30), "😀".repeat(40), "👨‍👩‍👧‍👦".repeat(5), "🇹🇭".repeat(20), "👍🏽".repeat(20), "ก้".repeat(20), "ที่นี่มีชื่อวิชาภาษาไทยยาวมากจนเต็มพอดี", "Signals and Systems for Engineers 2301"]) {
+      await seed([{ id: "long", name, color: "blue" }]);
+      const stored = [];
+      for (let i = 0; i < 11; i++) { await clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent === ${JSON.stringify(name)})`, 150); stored.push((await create()).title); if (i === 1) break; }
+      const m = await js(`(() => { const seg = (s) => [...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(s)].map((x) => x.segment); const name = seg(${JSON.stringify(name)}); return ${JSON.stringify(stored)}.map((t) => { const head = t.split(" · ")[0]; const g = seg(head); return { whole: g.every((x, i) => x === name[i]), all: g.length === name.length, cp: Array.from(t).length, units: t.length, ok: t.isWellFormed(), date: t.includes(" · ${day}") }; }); })()`);
+      check(`subject ${Array.from(name).length} cp / ${name.length} units (${Array.from(name).slice(0, 3).join("")}…): whole graphemes, date kept, <=60, unique`, m.every((x) => x.whole && x.ok && x.date && x.cp <= 60) && new Set(stored).size === stored.length, `units=${m.map((x) => x.units)} full name=${m[0].all} second="…${stored[1].slice(-14)}"`);
+    }
+  }, wipe);
+
+  await section("BUG-30 follow-up: what the dialogs allow (Chrome)", async () => {
+    await clickSel(q(".add-subject"), 300);
+    await type("dialog input", "😀".repeat(40));
+    const sub = await js(`(() => { const v = ${q("dialog input")}.value; return { units: v.length, cp: Array.from(v).length, ok: v.isWellFormed(), max: ${q("dialog input")}.maxLength }; })()`);
+    check("typing in the subject dialog stops at 40 UTF-16 units without breaking an emoji", sub.units <= 40 && sub.ok, JSON.stringify(sub));
+    await primary(); await clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent.startsWith("😀"))`, 250); await newNb();
+    const t = (await latest()).title;
+    check("longest title reachable through the UI fits the 60-unit rename field", t.startsWith("😀".repeat(20) + " · ") && t.length <= 60 && t.isWellFormed(), `${t.length} units`);
+    // only reachable with stored data that the subject dialog cannot produce
+    const longTitle = "😀".repeat(40) + " · 29 พ.ย.";
+    await dbPut([["nb:long", mkNb("long", longTitle, null)]]); await load(); await openCard(longTitle);
+    await clickSel(q("button.nb-title"), 300);
+    const before = await js(`(() => { const i = ${q("dialog input")}; return { len: i.value.length, disabled: ${q("dialog .primary-btn")}.disabled }; })()`);
+    await primary();
+    const untouched = !(await dlgOpen()) && (await dbGet("nb:long")).title === longTitle;
+    await clickSel(q("button.nb-title"), 300); await js(`(() => { const i = ${q("dialog input")}; i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+    await key("Backspace", "Backspace", 8); await primary();
+    info("rename field with an injected 91-unit title", `len=${before.len} saveDisabled=${before.disabled}; save unchanged ok=${untouched}; after one Backspace + save: dialog open=${await dlgOpen()}, tooLong=${await js(`${q("dialog input")}?.validity.tooLong ?? null`)}, message="${await js(`${q("dialog input")}?.validationMessage ?? ""`)}"`);
+    check("injected long title: saving it unchanged keeps it", untouched);
+  }, wipe);
+
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));
 } catch (e) {
   fails++;
