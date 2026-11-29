@@ -99,13 +99,16 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
   }
 }
 
-// PDF pages keep their own (white) colours in dark mode, so "primary" ink stays dark there (spec §3.3)
-export const PDF_INK = "#181a20";
+// PDF pages keep their own (white) colours in dark mode, so pen ink there always uses the light palette
+// (= the light tokens; dark-mode inks are made for dark paper and fade on a white page — spec §3.3, BUG-35)
+const PDF_INK: Record<string, string> = {
+  "--ink-primary": "#181a20", "--ink-blue": "#3b5bdb", "--ink-red": "#e03131", "--ink-green": "#099268", "--ink-purple": "#7950f2",
+};
 
 // Draws one page in paper units (caller sets the transform); bg = the PDF page image of an imported page
 export function drawPage(ctx: CanvasRenderingContext2D, page: Page, base: Css, live: Stroke | null = null, bg?: pdfbg.PageImage) {
   const [W, H] = ink.pageSize(page), pdf = !!page.pdf;
-  const css: Css = pdf ? (n) => (n === "--ink-primary" ? PDF_INK : base(n)) : base;
+  const css: Css = pdf ? (n) => PDF_INK[n] ?? base(n) : base;
   ctx.fillStyle = pdf ? "#ffffff" : css("--paper-bg");
   ctx.fillRect(0, 0, W, H);
   if (pdf && typeof bg === "object") ctx.drawImage(bg, 0, 0, W, H);
@@ -576,7 +579,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const inkOf = (t: "pen" | "hl") => `var(--${t === "hl" ? "hl" : "ink"}-${colors[t]})`;
 
   return (
-    <div className="editor" style={page.pdf ? ({ "--ink-primary": PDF_INK } as CSSProperties) : undefined}>
+    <div className={page.pdf ? "editor on-pdf" : "editor"} style={page.pdf ? (PDF_INK as CSSProperties) : undefined}>
       <header className="topbar">
         <div className="tb-left">
           <button className="icon-btn" onClick={goLibrary} aria-label="กลับไปไลบรารี"><Icon name="back" /></button>

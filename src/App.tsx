@@ -27,7 +27,8 @@ function Dialog({ onClose, busy = false, children }: { onClose: () => void; busy
 
 // ---- PDF export (spec §4.6): each page drawn with the editor's drawPage, embedded as a JPEG page of the same shape ----
 const PDF_SCALE = 2;
-async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean }, onPage: (i: number) => void) {
+// release: no editor is open (export from the library) → free pdf.js (document + worker) when done
+async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean; release: boolean }, onPage: (i: number) => void) {
   const light = document.createElement("div"); // [data-theme="light"] subtree: light ink/paper colors even in dark mode
   light.dataset.theme = "light";
   if (opts.white) document.body.append(light);
@@ -39,12 +40,13 @@ async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean 
     for (const [i, page] of pages.entries()) { // one page at a time (iPad memory)
       onPage(i + 1);
       await new Promise((r) => setTimeout(r)); // let the progress bar paint
-      const [w, h] = ink.pageSize(page), bg = page.pdf && await pdfbg.loadImage(page.pdf);
-      if (page.pdf && !bg) throw new Error(`โหลดหน้า PDF ต้นฉบับ (หน้า ${i + 1}) ไม่ได้`);
+      const [w, h] = ink.pageSize(page);
+      const bg = page.pdf && await pdfbg.ownBitmap(page.pdf).catch(() => { throw new Error(`โหลดหน้า PDF ต้นฉบับ (หน้า ${i + 1}) ไม่ได้`); });
       c.width = Math.round(w * PDF_SCALE);
       c.height = Math.round(h * PDF_SCALE);
       ctx.setTransform(PDF_SCALE, 0, 0, PDF_SCALE, 0, 0);
       drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css, null, bg || undefined);
+      bg?.close(); // drawn: free it before the next page
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.9));
       if (!blob) throw new Error("แปลงหน้าเป็นภาพไม่ได้");
       out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height, pt: [(w / ink.PAGE_W) * A4_PT[0], (h / ink.PAGE_H) * A4_PT[1]] });
@@ -52,6 +54,7 @@ async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean 
     return jpegPdf(out);
   } finally {
     light.remove();
+    if (opts.release) pdfbg.releaseAll();
   }
 }
 
@@ -69,7 +72,7 @@ async function savePdf(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<st
   return `ดาวน์โหลด ${name}`;
 }
 
-function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subjectName: string; onClose: () => void; onDone: (msg: string) => void }) {
+function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Notebook; subjectName: string; release: boolean; onClose: () => void; onDone: (msg: string) => void }) {
   const [scope, setScope] = useState<"all" | "current">("all");
   const [withBg, setWithBg] = useState(true);
   const [white, setWhite] = useState(true);
@@ -95,7 +98,7 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
     setDone(null);
     setProgress([0, pages.length]);
     try {
-      const bytes = await renderPdf(pages, { withBg, white }, (i) => setProgress([i, pages.length]));
+      const bytes = await renderPdf(pages, { withBg, white, release }, (i) => setProgress([i, pages.length]));
       const where = await savePdf(bytes, `${file}.pdf`);
       const msg = where ? `ส่งออก PDF สำเร็จ — ${where}` : "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์";
       const pdf = new File([bytes], `${file}.pdf`, { type: "application/pdf" });
@@ -412,7 +415,7 @@ export default function App() {
         <NotebookDialog nb={modal.nb} subjects={subjects} onClose={closeModal} onSave={(f) => saveNotebook(modal.nb, f)} />
       )}
       {modal?.kind === "export" && (
-        <ExportDialog nb={modal.nb} subjectName={subjects.find((s) => s.id === modal.nb.subjectId)?.name ?? "ทั่วไป"}
+        <ExportDialog nb={modal.nb} subjectName={subjects.find((s) => s.id === modal.nb.subjectId)?.name ?? "ทั่วไป"} release={!open}
           onClose={closeModal} onDone={(msg) => { closeModal(); setToast(msg); }} />
       )}
       {modal?.kind === "confirm" && (

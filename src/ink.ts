@@ -72,6 +72,7 @@ export const PDF_ERR = {
   big: (bytes: number) => `ไฟล์มีขนาด ${(bytes / 1048576).toFixed(1)} MB เกินขนาดสูงสุดที่รองรับ (50 MB)`,
   pages: (n: number) => `ไฟล์นี้มี ${n} หน้า เกินจำนวนสูงสุดที่รองรับ (150 หน้าต่อเล่ม) แนะนำให้แบ่งไฟล์ก่อนนำเข้า`,
   quota: "พื้นที่เก็บข้อมูลในเครื่องไม่พอสำหรับไฟล์นี้ — ลองลบสมุดที่ไม่ใช้แล้วลองใหม่",
+  engine: "เปิดตัวอ่าน PDF ไม่ได้ — ลองปิดแล้วเปิดแอปใหม่ (ตัวอ่าน PDF ต้องใช้ iPadOS 18 ขึ้นไป)",
 };
 // Last paper background chosen in the editor (localStorage value, validated)
 export const LAST_BG_KEY = "cedt-notes:lastBg";

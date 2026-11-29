@@ -696,6 +696,15 @@ try {
   check("AC-PDF-IMP-05 dark mode: PDF not inverted (white stays white)", white(await px(gp, 1100, 610)) && dark(await px(gp, 561, 142)), JSON.stringify(await px(gp, 1100, 610)));
   check("AC-PDF-IMP-05 dark mode: primary ink drawn #181a20 on the PDF", JSON.stringify(await px(gp, 300, 560)) === "[24,26,32]", JSON.stringify(await px(gp, 300, 560)));
   check("AC-PDF-IMP-05 black swatch shows #181a20 on a PDF page", (await evaluate("getComputedStyle(document.querySelector('[aria-label=\"สีดำ\"] i')).backgroundColor")) === "rgb(24, 26, 32)");
+  // BUG-35 (UX/UI): every pen colour uses the light palette on a PDF page; the black swatch gets a light ring
+  const inks = await evaluate(`["น้ำเงิน", "แดง", "เขียว", "ม่วง"].map((c) => getComputedStyle(document.querySelector('[aria-label="สี' + c + '"] i')).backgroundColor).join("|")`);
+  check("BUG-35 dark mode on a PDF page: light ink palette (blue/red/green/purple)", inks === "rgb(59, 91, 219)|rgb(224, 49, 49)|rgb(9, 146, 104)|rgb(121, 80, 242)", inks);
+  await click("สีน้ำเงิน");
+  await pen(range(40, (t) => [150 + t * 300, 590, 0.7]), gp);
+  await sleep(150);
+  check("BUG-35 blue ink drawn #3b5bdb on the PDF in dark mode", JSON.stringify(await px(gp, 300, 590)) === "[59,91,219]", JSON.stringify(await px(gp, 300, 590)));
+  await click("สีดำ");
+  check("BUG-35 black swatch has a light ring on the dark toolbar", (await evaluate("getComputedStyle(document.querySelector('[aria-label=\"สีดำ\"] i')).boxShadow")).includes("rgba(255, 255, 255, 0.55)"));
   await shot("pdf-import-editor-dark.png");
   await click("เมนูเพิ่มเติม");
   await clickText(".popover .menu-item", "ธีมสว่าง");
@@ -764,6 +773,37 @@ try {
   check("AC-PDF-IMP-09 exported page = PDF background + ink", JSON.stringify(back1.size) === "[1123,632]" && dark(back1.bar) && back1.ink > 100, JSON.stringify(back1));
   await sleep(300);
   await back();
+  // BUG-32/33: export from the library with pages pdf.js must render (cache made stale) and no animation frames (hidden
+  // window): it finishes, then no page bitmap and no pdf.js worker is left
+  const slidesDoc = (await rawNb("Lecture Slides 16x9")).pages[0].pdf.docId;
+  await evaluate(`new Promise((res) => { const r = indexedDB.open("cedt-notes"); r.onsuccess = () => { const tx = r.result.transaction("kv", "readwrite");
+    for (const i of [1, 2]) tx.objectStore("kv").put("stale", "pdf:${slidesDoc}:p:" + i); tx.oncomplete = () => { r.result.close(); res(); }; }; })`);
+  await evaluate("window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0");
+  await click("เมนูสมุด Lecture Slides 16x9");
+  await clickText(".popover .menu-item", "ส่งออก PDF");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  const hiddenDone = await waitFor("window.__blob?.type === 'application/pdf'", 10000);
+  await evaluate("window.requestAnimationFrame = window.__raf");
+  check("BUG-32 export renders PDF pages without animation frames (hidden window)", hiddenDone && boxes(await exported()).split(" ").length === 4);
+  await sleep(800);
+  const workers = async () => (await send("Target.getTargets")).targetInfos.filter((t) => t.type === "worker").length;
+  check("BUG-33 export from the library leaves no page bitmap and no pdf.js worker", (await bitmaps()) === 0 && (await workers()) === 0, `(bitmaps=${await bitmaps()}, workers=${await workers()})`);
+  await evaluate("document.querySelector('dialog')?.open && document.querySelector('dialog .secondary-btn')?.click()");
+
+  // BUG-34: the PDF engine failing to load (offline chunk / too old iPadOS) is not reported as a damaged file
+  await reload();
+  await send("Network.enable");
+  await send("Network.setCacheDisabled", { cacheDisabled: true });
+  await send("Network.setBlockedURLs", { urls: ["*pdfjs-dist*"] });
+  await makePdfs();
+  await pick("week");
+  const engineMsg = await errorText();
+  await send("Network.setBlockedURLs", { urls: [] });
+  await send("Network.setCacheDisabled", { cacheDisabled: false });
+  check("BUG-34 engine can't load → its own message, nothing stored", engineMsg === "เปิดตัวอ่าน PDF ไม่ได้ — ลองปิดแล้วเปิดแอปใหม่ (ตัวอ่าน PDF ต้องใช้ iPadOS 18 ขึ้นไป)" && !(await savedNbs()).some((n) => n.title === "Week05 Fourier (4)"), engineMsg);
+  await shot("pdf-import-error-engine.png");
+  await reload(); // a failed module load stays failed until the app restarts (what the message says)
+  await makePdfs();
 
   // AC-PDF-IMP-08: wrong / broken / locked / too big / too many pages / storage full → reason + เลือกไฟล์อื่น, nothing stored
   const keys1 = (await pdfKeys()).length, nbs1 = (await savedNbs()).length;

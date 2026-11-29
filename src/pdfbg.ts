@@ -1,6 +1,7 @@
 // Imported PDFs (spec §4.3–4.4): reading on import, page images on demand.
 // pdf.js loads on first use (own chunk) and its worker is bundled, so this works offline.
-// Legacy build: the app supports iOS 15 (the modern build needs Safari 16.4+).
+// Legacy build (pdf.js supports it on Safari 18+): where it can't load (older iPadOS, a chunk failing to load),
+// import says so (PDF_ERR.engine) instead of calling the file damaged; the rest of the app keeps working.
 // ponytail: no CMaps / standard-font data / wasm (JPEG 2000) bundled — rare in lecture PDFs (embedded fonts);
 // copy them from pdfjs-dist into public/ and pass cMapUrl/standardFontDataUrl/wasmUrl if a file renders wrong.
 import workerSrc from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
@@ -10,7 +11,7 @@ import * as ink from "./ink";
 import type { PdfPageRef } from "./ink";
 
 async function openPdf(data: Uint8Array, signal?: AbortSignal) {
-  const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const lib = await import("pdfjs-dist/legacy/build/pdf.mjs").catch(() => { throw new Error(ink.PDF_ERR.engine); });
   lib.GlobalWorkerOptions.workerSrc = workerSrc;
   const task = lib.getDocument({ data });
   signal?.addEventListener("abort", () => task.destroy());
@@ -26,7 +27,8 @@ async function renderPage(page: PDFPageProxy): Promise<Blob> {
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
   try {
-    await page.render({ canvas, viewport }).promise;
+    // "print": no requestAnimationFrame, so an export keeps going while the window is hidden (BUG-32)
+    await page.render({ canvas, viewport, intent: "print" }).promise;
     const blob = (type: string, q: number) => new Promise<Blob | null>((res) => canvas.toBlob(res, type, q));
     let out = await blob("image/webp", 0.86);
     if (out?.type !== "image/webp") out = await blob("image/jpeg", 0.88); // Safari can't encode WebP
@@ -47,7 +49,9 @@ export async function readPdf(file: File, signal: AbortSignal, step: (text: stri
   try {
     doc = await openPdf(new Uint8Array(await file.arrayBuffer()), signal);
   } catch (e) {
-    throw new Error((e as Error)?.name === "PasswordException" ? ink.PDF_ERR.password : ink.PDF_ERR.bad);
+    const err = e as Error;
+    if (err?.message === ink.PDF_ERR.engine || /fake worker/i.test(err?.message)) throw new Error(ink.PDF_ERR.engine);
+    throw new Error(err?.name === "PasswordException" ? ink.PDF_ERR.password : ink.PDF_ERR.bad);
   }
   try {
     const n = doc.numPages, sizes: [number, number][] = [];
@@ -104,14 +108,11 @@ export function pageImage(ref: PdfPageRef, onReady: () => void, pin = true): Pag
   }
   return "loading";
 }
-export const loadImage = (ref: PdfPageRef) =>
-  new Promise<ImageBitmap | null>((res) => {
-    const go = () => {
-      const r = pageImage(ref, go);
-      if (r !== "loading") res(r === "error" ? null : r);
-    };
-    go();
-  });
+// Export: a bitmap the caller owns and closes right after drawing (one page at a time, nothing kept, §4.4.5)
+export async function ownBitmap(ref: PdfPageRef) {
+  const hit = lru.get(keyOf(ref));
+  return hit ? createImageBitmap(hit) : load(ref);
+}
 // Drop a listener (thumbnail gone, page changed); requests nobody waits for any more are cancelled
 export function forget(cb: () => void) {
   for (const [k, w] of queue) if (w.cbs.delete(cb) && !w.cbs.size) queue.delete(k);

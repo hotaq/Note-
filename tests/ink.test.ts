@@ -113,6 +113,7 @@ const enc = (s: string) => new TextEncoder().encode(s);
 assert.ok(isPdfHead(enc("%PDF-1.7\n...")) && isPdfHead(enc("\n\n junk %PDF-1.4")));
 assert.ok(!isPdfHead(enc("hello, this is a text file")) && !isPdfHead(enc(" ".repeat(1100) + "%PDF-1.4")));
 assert.equal(PDF_ERR.big(60 * 1048576), "ไฟล์มีขนาด 60.0 MB เกินขนาดสูงสุดที่รองรับ (50 MB)");
+assert.ok(!PDF_ERR.engine.includes("เสียหาย")); // BUG-34: a missing PDF engine is not a damaged file
 assert.equal(PDF_ERR.pages(151), "ไฟล์นี้มี 151 หน้า เกินจำนวนสูงสุดที่รองรับ (150 หน้าต่อเล่ม) แนะนำให้แบ่งไฟล์ก่อนนำเข้า");
 
 // PDF pages round-trip; bad sizes / refs are rejected (§4.2)
