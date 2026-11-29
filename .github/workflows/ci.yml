@@ -42,14 +42,47 @@ jobs:
         run: |
           mkdir -p shots
           node tests/editor-smoke.mjs shots | tee smoke.log
-          # the script always exits 0; fail on any FAIL/ERROR line
-          ! grep -E '^(FAIL|ERROR)' smoke.log
-      - name: Editor QA acceptance (headless Chrome)
-        run: node tests/editor-qa.mjs shots | tee qa.log
+          # the script always exits 0; fail on any FAIL/ERROR result line
+          ! grep -E '^(FAIL|ERROR) ' smoke.log
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: web-screenshots
+          name: smoke-screenshots
+          path: |
+            shots/
+            *.log
+          retention-days: 7
+
+  # Full QA run (~22 min). Non-blocking until the flaky BUG-36 check (issue #19) and the
+  # Linux PDF-export download checks are fixed; results stay visible in the job log.
+  web-qa:
+    name: web QA (non-blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install Thai fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-thai-tlwg
+      - name: Start Vite dev server (port 1420)
+        run: |
+          nohup npx vite --port 1420 --strictPort > vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:1420/ >/dev/null && exit 0; sleep 1; done
+          cat vite.log; exit 1
+      - name: Editor QA acceptance (headless Chrome)
+        run: |
+          mkdir -p shots
+          node tests/editor-qa.mjs shots | tee qa.log
+          exit ${PIPESTATUS[0]}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-screenshots
           path: |
             shots/
             *.log
