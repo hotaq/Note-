@@ -58,18 +58,19 @@ async fn save_pdf(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
 }
 
 /// iPad: the system Share Sheet as a popover pointing at the share button (#13); navigator.share in WKWebView has
-/// no anchor, so iPadOS showed it in the top-left corner. The web view sends only a file name: Rust builds the
-/// path under Documents, opens it without following symlinks and shares a copy in the app's own tmp folder
-/// (Documents can be changed from the Files app; the copy can't be swapped after the check).
+/// no anchor, so iPadOS showed it in the top-left corner. The web view sends only a file name: Rust takes the
+/// one-sheet reservation first, then shares a private copy of Documents/<name> (see share::Ticket), so a second
+/// tap can't touch the first sheet's file and Documents can be changed from the Files app without effect.
 /// `rect` = the share button in CSS px (= web view points); anything odd falls back to the view centre.
 /// async: waits for the main thread, which presents the sheet.
 #[tauri::command]
 async fn share_pdf(window: tauri::WebviewWindow, name: String, rect: [f64; 4]) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
+        let mut ticket = share::Ticket::reserve().ok_or("share_pdf: a sheet is already open")?;
         let doc = window.path().document_dir().map_err(|e| e.to_string())?;
-        let copy = share_copy(&doc, &name, &std::env::temp_dir().join("share"))?;
-        ios::present_share_sheet(&window, &copy, rect)
+        let copy = ticket.copy(&doc, &name, &share::base())?;
+        ios::present_share_sheet(&window, ticket, &copy, rect)
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -78,73 +79,146 @@ async fn share_pdf(window: tauri::WebviewWindow, name: String, rect: [f64; 4]) -
     }
 }
 
-/// Copy Documents/<name> into out_dir (emptied first) and return the copy. Only a plain, visible .pdf name
-/// (no folders, no ".."); the file must be a regular file: a symlink fails at open (O_NOFOLLOW), O_NONBLOCK
-/// keeps a FIFO from hanging, and the type is read from the open descriptor, so nothing can be swapped in between.
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
-fn share_copy(doc: &Path, name: &str, out_dir: &Path) -> Result<PathBuf, String> {
-    use std::os::unix::fs::OpenOptionsExt;
-    if !valid_name(name) {
-        return Err("share_pdf: bad file name".into());
-    }
-    let mut src = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(doc.join(name))
-        .map_err(|_| "share_pdf: not an exported PDF")?;
-    if !src.metadata().map_err(|e| e.to_string())?.is_file() {
-        return Err("share_pdf: not a regular file".into());
-    }
-    let _ = std::fs::remove_dir_all(out_dir); // the previous share's copy
-    std::fs::create_dir_all(out_dir).map_err(|e| e.to_string())?;
-    let copy = out_dir.join(name);
-    let mut dst = std::fs::File::create(&copy).map_err(|e| e.to_string())?;
-    std::io::copy(&mut src, &mut dst).map_err(|e| e.to_string())?;
-    Ok(copy)
-}
-
 /// The popover anchor: the button's rect when it is finite, non-empty and inside the view; else the view centre
-#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+#[cfg(any(target_os = "ios", test))]
 fn anchor(rect: [f64; 4], view: [f64; 4]) -> [f64; 4] {
     let ([x, y, w, h], [vx, vy, vw, vh]) = (rect, view);
     let ok = rect.iter().all(|v| v.is_finite()) && w > 0.0 && h > 0.0 && x >= vx && y >= vy && x + w <= vx + vw && y + h <= vy + vh;
     if ok { rect } else { [vx + vw / 2.0, vy + vh / 2.0, 1.0, 1.0] }
 }
 
+// Private copies for the Share Sheet. Unix only (iOS; tests on the Mac).
+#[cfg(any(target_os = "ios", all(test, unix)))]
+mod share {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+    static OPEN: AtomicBool = AtomicBool::new(false); // one sheet at a time, reserved before anything else
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+
+    /// <app tmp>/share: only this app's copies live here
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn base() -> PathBuf {
+        std::env::temp_dir().join("share")
+    }
+    /// App start: copies left by a crash or a kill
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn sweep(base: &Path) {
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// The sheet reservation plus this request's copy. Dropping it (sheet closed, cancel, any failure) removes
+    /// the copy, half-written or not, and frees the reservation.
+    pub struct Ticket {
+        dir: Option<PathBuf>,
+    }
+    impl Ticket {
+        pub fn reserve() -> Option<Ticket> {
+            (!OPEN.swap(true, Ordering::AcqRel)).then(|| Ticket { dir: None }) // lazy: a refused one must not drop (and free) anything
+        }
+        /// Copy Documents/<name> into a new 0700 folder of its own as a 0600 file. Only a plain, visible .pdf name
+        /// (no folders, no ".."); the source must be a regular file: a symlink fails at open (O_NOFOLLOW),
+        /// O_NONBLOCK keeps a FIFO from hanging, and the type is read from the open descriptor (no swap in between).
+        pub fn copy(&mut self, doc: &Path, name: &str, base: &Path) -> Result<PathBuf, String> {
+            if !super::valid_name(name) {
+                return Err("share_pdf: bad file name".into());
+            }
+            let mut src = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(doc.join(name))
+                .map_err(|_| "share_pdf: not an exported PDF")?;
+            if !src.metadata().map_err(|e| e.to_string())?.is_file() {
+                return Err("share_pdf: not a regular file".into());
+            }
+            let err = |e: std::io::Error| e.to_string();
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base).map_err(err)?;
+            let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+            let dir = base.join(format!("{stamp}-{}", SEQ.fetch_add(1, Ordering::Relaxed)));
+            std::fs::DirBuilder::new().mode(0o700).create(&dir).map_err(err)?; // fails if it exists: always a new one
+            self.dir = Some(dir.clone());
+            let path = dir.join(name);
+            let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(err)?;
+            std::io::copy(&mut src, &mut dst).map_err(err)?;
+            Ok(path)
+        }
+    }
+    impl Drop for Ticket {
+        fn drop(&mut self) {
+            if let Some(dir) = self.dir.take() {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+            OPEN.store(false, Ordering::Release);
+        }
+    }
+}
+
 #[cfg(target_os = "ios")]
 mod ios {
+    use crate::share::Ticket;
+    use block2::RcBlock;
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
     use objc2::{class, msg_send};
     use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+    use std::cell::Cell;
     use std::ffi::{CStr, CString};
     use std::path::Path;
+    use std::sync::atomic::{AtomicU8, Ordering};
+    use std::sync::{Arc, Mutex};
 
-    pub fn present_share_sheet(window: &tauri::WebviewWindow, file: &Path, rect: [f64; 4]) -> Result<(), String> {
+    const WAITING: u8 = 0;
+    const STARTED: u8 = 1; // the main thread took the request
+    const GAVE_UP: u8 = 2; // timed out first: the main thread must not present it any more
+
+    pub fn present_share_sheet(window: &tauri::WebviewWindow, ticket: Ticket, file: &Path, rect: [f64; 4]) -> Result<(), String> {
         let file = CString::new(file.to_str().ok_or("bad path")?).map_err(|e| e.to_string())?;
+        let state = Arc::new(AtomicU8::new(WAITING));
+        let slot = Arc::new(Mutex::new(Some(ticket))); // whoever wins `state` takes the ticket
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        window
-            .with_webview(move |wv| {
-                let _ = tx.send(unsafe { present(wv.inner().cast(), wv.view_controller().cast(), &file, rect) });
-            })
-            .map_err(|e| e.to_string())?;
-        rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "share_pdf: no answer from the UI".to_string())?
+        let (state2, slot2) = (state.clone(), slot.clone());
+        let queued = window.with_webview(move |wv| {
+            if state2.compare_exchange(WAITING, STARTED, Ordering::AcqRel, Ordering::Acquire).is_err() {
+                return;
+            }
+            let ticket = slot2.lock().ok().and_then(|mut t| t.take());
+            let _ = tx.send(unsafe { present(wv.inner().cast(), wv.view_controller().cast(), &file, rect, ticket) });
+        });
+        let give_up = |why: String| {
+            drop(slot.lock().ok().and_then(|mut t| t.take())); // removes the copy, frees the reservation
+            Err(why)
+        };
+        if let Err(e) = queued {
+            return give_up(e.to_string());
+        }
+        match rx.recv_timeout(std::time::Duration::from_secs(5)) {
+            Ok(result) => result,
+            Err(_) if state.compare_exchange(WAITING, GAVE_UP, Ordering::AcqRel, Ordering::Acquire).is_ok() => {
+                give_up("share_pdf: no answer from the UI".into())
+            }
+            Err(_) => rx.recv().unwrap_or_else(|_| Err("share_pdf: the UI stopped".into())), // already presenting: wait for it
+        }
     }
 
-    // Main thread. UIActivityViewController with the file, a popover on the button, presented from the web view's controller
-    unsafe fn present(view: *mut AnyObject, presenter: *mut AnyObject, file: &CStr, rect: [f64; 4]) -> Result<(), String> {
+    // Main thread. UIActivityViewController with the copy, a popover on the button, presented from the web view's
+    // controller; the ticket (copy + reservation) is dropped when the sheet closes, or right away on any failure.
+    unsafe fn present(view: *mut AnyObject, presenter: *mut AnyObject, file: &CStr, rect: [f64; 4], ticket: Option<Ticket>) -> Result<(), String> {
+        let ticket = ticket.ok_or("share_pdf: request lost")?;
         let (Some(view), Some(presenter)) = (unsafe { view.as_ref() }, unsafe { presenter.as_ref() }) else {
             return Err("share_pdf: nothing to present from".into());
         };
         let open: Option<Retained<AnyObject>> = unsafe { msg_send![presenter, presentedViewController] };
         if open.is_some() {
-            return Err("share_pdf: a sheet is already open".into()); // a second tap while the sheet is up
+            return Err("share_pdf: something else is presented".into());
         }
         let path: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSString), stringWithUTF8String: file.as_ptr()] };
         let url: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSURL), fileURLWithPath: &*path.ok_or("bad path")?] };
-        let items: Retained<AnyObject> = unsafe { msg_send![class!(NSArray), arrayWithObject: &*url.ok_or("bad url")?] };
+        let items: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSArray), arrayWithObject: &*url.ok_or("bad url")?] };
         let sheet: Allocated<AnyObject> = unsafe { msg_send![class!(UIActivityViewController), alloc] };
-        let sheet: Retained<AnyObject> = unsafe { msg_send![sheet, initWithActivityItems: &*items, applicationActivities: None::<&AnyObject>] };
+        let sheet: Option<Retained<AnyObject>> =
+            unsafe { msg_send![sheet, initWithActivityItems: &*items.ok_or("bad items")?, applicationActivities: None::<&AnyObject>] };
+        let sheet = sheet.ok_or("share_pdf: could not create the Share Sheet")?;
         let b: CGRect = unsafe { msg_send![view, bounds] };
         let [x, y, w, h] = super::anchor(rect, [b.origin.x, b.origin.y, b.size.width, b.size.height]);
         let popover: Option<Retained<AnyObject>> = unsafe { msg_send![&*sheet, popoverPresentationController] };
@@ -152,6 +226,10 @@ mod ios {
             let _: () = unsafe { msg_send![&*p, setSourceView: view] };
             let _: () = unsafe { msg_send![&*p, setSourceRect: CGRect::new(CGPoint::new(x, y), CGSize::new(w, h))] };
         }
+        // completionWithItemsHandler(activityType, completed, returnedItems, error): runs once the sheet is gone
+        let held = Cell::new(Some(ticket));
+        let closed = RcBlock::new(move |_: *mut AnyObject, _: Bool, _: *mut AnyObject, _: *mut AnyObject| drop(held.take()));
+        let _: () = unsafe { msg_send![&*sheet, setCompletionWithItemsHandler: &*closed] };
         let done: Option<&block2::Block<dyn Fn()>> = None;
         let _: () = unsafe { msg_send![presenter, presentViewController: &*sheet, animated: Bool::YES, completion: done] };
         Ok(())
@@ -199,6 +277,11 @@ fn percent_decode(s: &str) -> Option<String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|_app| {
+            #[cfg(target_os = "ios")]
+            share::sweep(&share::base()); // Share Sheet copies left by a crash or a kill
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![save_pdf, share_pdf])
@@ -225,10 +308,13 @@ mod tests {
         }
     }
 
+    // One test: the reservation is process-wide, parallel tests would race for it
+    #[cfg(unix)]
     #[test]
-    fn shares_only_regular_pdfs_in_documents() {
+    fn share_copies_are_private_reserved_and_cleaned_up() {
+        use std::os::unix::fs::PermissionsExt;
         let root = std::env::temp_dir().join(format!("cedt-share-test-{}", std::process::id()));
-        let (doc, out) = (root.join("Documents"), root.join("tmp/share"));
+        let (doc, base) = (root.join("Documents"), root.join("tmp/share"));
         std::fs::create_dir_all(doc.join("sub")).unwrap();
         std::fs::create_dir_all(doc.join("dir.pdf")).unwrap();
         std::fs::write(doc.join("a.pdf"), b"%PDF-a").unwrap();
@@ -239,12 +325,40 @@ mod tests {
         std::os::unix::fs::symlink(doc.join("a.pdf"), doc.join("inner-link.pdf")).unwrap();
         let fifo = std::ffi::CString::new(doc.join("pipe.pdf").to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
 
-        let copy = share_copy(&doc, "a.pdf", &out).unwrap();
-        assert_eq!((copy.parent().unwrap(), std::fs::read(&copy).unwrap()), (out.as_path(), b"%PDF-a".to_vec()));
+        // a private copy: own 0700 folder, 0600 file, same bytes
+        let mut first = share::Ticket::reserve().expect("free");
+        let copy = first.copy(&doc, "a.pdf", &base).unwrap();
+        assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-a");
+        assert_eq!((mode(copy.parent().unwrap()), mode(&copy)), (0o700, 0o600));
+        // a second request while the first sheet is up is refused before touching anything
+        assert!(share::Ticket::reserve().is_none());
+        assert!(copy.exists());
+        // sheet closed → copy gone, reservation free; the next request gets a new folder
+        drop(first);
+        assert!(!copy.parent().unwrap().exists());
+        let mut next = share::Ticket::reserve().expect("free again");
+        let copy2 = next.copy(&doc, "a.pdf", &base).unwrap();
+        assert_ne!(copy2.parent(), copy.parent());
+        drop(next);
+        // refused sources leave nothing behind
         for bad in ["link.pdf", "inner-link.pdf", "dir.pdf", "pipe.pdf", "missing.pdf", "sub/b.pdf", "../secret.pdf", ".a.pdf", "c.txt", ""] {
-            assert!(share_copy(&doc, bad, &out).is_err(), "{bad}");
+            let mut t = share::Ticket::reserve().unwrap();
+            assert!(t.copy(&doc, bad, &base).is_err(), "{bad}");
         }
+        // copy failure (folder can't be written) → error, nothing left, reservation freed
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let mut t = share::Ticket::reserve().unwrap();
+        assert!(t.copy(&doc, "a.pdf", &base).is_err());
+        drop(t);
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+        // app start sweeps copies left by a crash
+        std::fs::create_dir_all(base.join("stale")).unwrap();
+        std::fs::write(base.join("stale/old.pdf"), b"x").unwrap();
+        share::sweep(&base);
+        assert!(!base.exists() && doc.join("a.pdf").exists());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

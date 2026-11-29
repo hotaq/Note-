@@ -25,6 +25,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # iPad Share Sheet popover (#13): all already in the dependency tree through Tauri/wry, no new crates downloaded
+
+[target.'cfg(unix)'.dependencies]
 libc = "0.2" # O_NOFOLLOW / O_NONBLOCK when copying the shared file
 
 [target.'cfg(target_os = "ios")'.dependencies]
