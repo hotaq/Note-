@@ -135,6 +135,8 @@ export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; wid
   return <canvas ref={ref} width={width * DPR} height={Math.round((width * ink.PAGE_H * DPR) / ink.PAGE_W)} className="thumb" />;
 }
 
+const PALM_PX = 80;
+
 type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
 type Ask = { text: string; ok: string; run: () => void };
 // One gesture in progress; bound to the page it started on
@@ -340,7 +342,9 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const t = e.pointerType;
     if (t === "touch") {
       if (cur.current.type === "pen") return; // palm rejection: ignore touches while the Pencil writes
-      if (e.width > 30 || e.height > 30) return; // palm-sized contact
+      // palm-sized contact. iOS WebKit reports a normal fingertip as ~40×40 (seen in the iPad simulator), so the
+      // spec's 30px cut-off ignored every finger (no pan / pinch / finger drawing); palms are far larger
+      if (e.width > PALM_PX || e.height > PALM_PX) return;
       capture(e.pointerId);
       touches.current.set(e.pointerId, (([x, y]) => ({ x, y }))(local(e)));
       if (touches.current.size === 2 && cur.current.type === "touch") cancelDraw(); // second finger: pinch instead

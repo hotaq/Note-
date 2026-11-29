@@ -179,6 +179,24 @@ try {
   for (let i = 1; i <= 10; i++) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: tp(300 + i * 5, 500 + i * 8) });
   await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   check("touch adds no stroke (palm rejection)", (await strokes()) === drawn);
+  // iOS fingertips are ~40px wide: with finger drawing on they draw; a palm-sized (100px) contact never does
+  const swipe = async (r, y) => {
+    const p = (x) => [{ x, y, radiusX: r, radiusY: r, id: 1 }];
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p(400) });
+    for (let i = 1; i <= 8; i++) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: p(400 + i * 15) });
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  await click("เมนูเพิ่มเติม");
+  await evaluate("document.querySelector('.menu-item.switch').click()");
+  await click("เมนูเพิ่มเติม");
+  await swipe(20, 520);
+  check("finger draw: 40px fingertip (iOS size) draws", (await strokes()) === drawn + 1);
+  await swipe(50, 560);
+  check("finger draw: 100px palm ignored", (await strokes()) === drawn + 1);
+  await click("ย้อนกลับ (Undo)");
+  await click("เมนูเพิ่มเติม");
+  await evaluate("document.querySelector('.menu-item.switch').click()");
+  await click("เมนูเพิ่มเติม");
   // AC-GES-03: two-finger pinch out zooms in, clamped to 400%
   const two = (d) => [{ x: 600 - d, y: 450, radiusX: 5, radiusY: 5, id: 1 }, { x: 600 + d, y: 450, radiusX: 5, radiusY: 5, id: 2 }];
   await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: two(50) });
