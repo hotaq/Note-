@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>CEDT Notes v2 — Direction B: Atelier Paper (Library)</title>
+  <style>
+    :root {
+      --bg-app: #f4f0e8;             /* Warm Linen Desk */
+      --bg-sidebar: #ebe5d9;         /* Soft Stone Sand */
+      --surface: #fcfbf8;            /* Warm Paper Card */
+      --surface-hover: #e5dfd2;
+      --paper-bg: #fdfcf8;           /* Eye-Care Warm Cream */
+      --paper-grid: #ebe5d9;
+      --paper-rule: #e6dfd2;
+
+      --text-primary: #24211e;       /* Warm Charcoal */
+      --text-secondary: #686159;
+      --text-tertiary: #948b80;
+      --border-hairline: rgba(36, 33, 30, 0.08);
+      --border-strong: rgba(36, 33, 30, 0.16);
+
+      --accent: #b83b5e;             /* Refined Chula-CEDT Rose Plum */
+      --accent-soft: rgba(184, 59, 94, 0.11);
+      --accent-contrast: #fffdfd;
+
+      --sub-cobalt: #2f5597;
+      --sub-terracotta: #c85a32;
+      --sub-pine: #2d6a4f;
+      --sub-rose: #b83b5e;
+
+      --ink-primary: #24211e;
+      --ink-blue: #2f5597;
+      --ink-red: #b83b5e;
+      --hl-amber: #f4c95d;
+      --hl-sage: #95d5b2;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Helvetica Neue", "Noto Sans Thai", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+      --touch-min: 44px;
+    }
+
+    [data-theme="dark"] {
+      --bg-app: #151311;             /* Warm Espresso */
+      --bg-sidebar: #1b1815;
+      --surface: #23201c;
+      --surface-hover: #2d2924;
+      --paper-bg: #1e1b18;
+      --paper-grid: #2b2722;
+      --paper-rule: #2e2924;
+
+      --text-primary: #f3efe8;
+      --text-secondary: #a89f94;
+      --text-tertiary: #756d63;
+      --border-hairline: rgba(243, 239, 232, 0.08);
+      --border-strong: rgba(243, 239, 232, 0.16);
+
+      --accent: #e67e9a;
+      --accent-soft: rgba(230, 126, 154, 0.16);
+      --accent-contrast: #1b1215;
+
+      --ink-primary: #f3efe8;
+      --ink-blue: #8cb4f5;
+      --ink-red: #ef8a9f;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      font-family: var(--font-sans);
+      background: var(--bg-app);
+      color: var(--text-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app { display: flex; min-height: 100vh; }
+
+    /* ===== Warm Tactile Sidebar ===== */
+    .sidebar {
+      width: 252px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      padding: 22px 14px 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 2px 8px 22px;
+    }
+    .brand-seal {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--accent);
+      color: var(--accent-contrast);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 3px 10px rgba(184, 59, 94, 0.25);
+    }
+    .brand-title { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; }
+    .brand-sub { font-size: 11px; color: var(--text-secondary); font-weight: 500; }
+
+    .section-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 4px 10px 8px;
+    }
+
+    .nav-list { display: flex; flex-direction: column; gap: 4px; }
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: var(--touch-min);
+      padding: 0 12px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 500;
+      cursor: pointer;
+      width: 100%;
+      text-align: left;
+    }
+    .nav-item.is-active {
+      background: var(--surface);
+      color: var(--text-primary);
+      font-weight: 600;
+      border-color: var(--border-hairline);
+      box-shadow: 0 2px 6px rgba(36, 33, 30, 0.05);
+    }
+    .swatch-pill {
+      width: 10px;
+      height: 18px;
+      border-radius: 4px;
+      flex-shrink: 0;
+    }
+    .nav-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nav-count {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-tertiary);
+    }
+
+    /* Intentional Study Card in Sidebar Footer (Fixes empty barren sidebar!) */
+    .study-summary {
+      margin-top: auto;
+      background: var(--surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .study-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      color: var(--text-secondary);
+    }
+    .study-row strong {
+      font-family: var(--font-mono);
+      color: var(--text-primary);
+      font-size: 13px;
+    }
+    .theme-toggle {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: var(--touch-min);
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-app);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    /* ===== Main Workspace ===== */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      padding: 26px 32px 32px;
+      gap: 24px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .heading-wrap h1 {
+      font-size: 27px;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+    }
+    .heading-sub {
+      font-size: 13px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: var(--touch-min);
+      padding: 0 20px;
+      border-radius: 12px;
+      border: none;
+      background: var(--accent);
+      color: var(--accent-contrast);
+      font-family: inherit;
+      font-size: 14.5px;
+      font-weight: 600;
+      box-shadow: 0 3px 10px rgba(184, 59, 94, 0.24);
+      cursor: pointer;
+    }
+
+    /* ===== Tactile Bound-Notebook Cards ===== */
+    .shelf {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .book-card {
+      background: var(--surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 5px 16px 16px 5px;
+      box-shadow: 0 8px 22px rgba(36, 33, 30, 0.08), 0 1px 3px rgba(36, 33, 30, 0.05);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      cursor: pointer;
+    }
+
+    .book-cover {
+      display: flex;
+      aspect-ratio: 1 / 1.06;
+      background: var(--paper-bg);
+      border-bottom: 1px solid var(--border-hairline);
+      position: relative;
+    }
+    /* Tactile cloth spine + subtle fold crease */
+    .book-spine {
+      width: 16px;
+      flex-shrink: 0;
+      position: relative;
+    }
+    .book-spine::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      right: -3px;
+      width: 3px;
+      height: 100%;
+      background: linear-gradient(to right, rgba(36, 33, 30, 0.14), transparent);
+    }
+
+    /* Bookmark ribbon */
+    .ribbon {
+      position: absolute;
+      top: 0;
+      right: 16px;
+      width: 14px;
+      height: 28px;
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%);
+      opacity: 0.9;
+    }
+
+    .book-preview { flex: 1; overflow: hidden; }
+    .book-preview svg { width: 100%; height: 100%; display: block; }
+
+    .book-body {
+      padding: 14px 10px 12px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+    .book-info { flex: 1; min-width: 0; }
+    .course-code {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 3px 8px;
+      border-radius: 6px;
+      margin-bottom: 7px;
+    }
+    .book-title {
+      font-size: 15.5px;
+      font-weight: 700;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+      margin-bottom: 6px;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .book-meta {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .more-btn {
+      width: var(--touch-min);
+      height: var(--touch-min);
+      border-radius: 10px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .more-btn:hover { background: var(--surface-hover); }
+
+    @media (max-width: 899px) {
+      .sidebar { display: none; }
+      .main { padding: 18px; }
+      .shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" aria-label="ชั้นวางรายวิชา">
+      <div class="brand">
+        <div class="brand-seal" aria-hidden="true">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+        </div>
+        <div>
+          <div class="brand-title">CEDT Notes</div>
+          <div class="brand-sub">Direction B · Atelier Paper</div>
+        </div>
+      </div>
+
+      <div class="section-kicker">ชั้นสมุดรายวิชา</div>
+      <nav class="nav-list">
+        <button class="nav-item is-active">
+          <span class="swatch-pill" style="background: var(--text-primary)"></span>
+          <span class="nav-name">สมุดทั้งหมด</span>
+          <span class="nav-count">6</span>
+        </button>
+        <button class="nav-item">
+          <span class="swatch-pill" style="background: var(--sub-cobalt)"></span>
+          <span class="nav-name">Math II</span>
+          <span class="nav-count">3</span>
+        </button>
+        <button class="nav-item">
+          <span class="swatch-pill" style="background: var(--sub-terracotta)"></span>
+          <span class="nav-name">Signals &amp; Systems</span>
+          <span class="nav-count">2</span>
+        </button>
+        <button class="nav-item">
+          <span class="swatch-pill" style="background: var(--sub-pine)"></span>
+          <span class="nav-name">Discrete Math</span>
+          <span class="nav-count">1</span>
+        </button>
+        <button class="nav-item">
+          <span class="swatch-pill" style="background: var(--sub-rose)"></span>
+          <span class="nav-name">CEDT Lab</span>
+          <span class="nav-count">0</span>
+        </button>
+        <button class="nav-item" style="color: var(--accent); margin-top: 4px;">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>เพิ่มรายวิชาใหม่</span>
+        </button>
+      </nav>
+
+      <div class="study-summary">
+        <div class="study-row"><span>สมุดในเครื่อง</span><strong>6 เล่ม · 45 หน้า</strong></div>
+        <div class="study-row"><span>ทบทวนล่าสุด</span><strong>Math II (10 น.)</strong></div>
+        <button class="theme-toggle" id="themeBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span>สลับโหมดมืดถนอมสายตา</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="heading-wrap">
+          <h1>โต๊ะอ่านหนังสือ · สมุดทั้งหมด</h1>
+          <div class="heading-sub">เปิดเล่มเดิมเพื่อทบทวนต่อ หรือสร้างสมุดเลคเชอร์ใหม่</div>
+        </div>
+        <button class="btn-primary">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          สร้างสมุดใหม่
+        </button>
+      </header>
+
+      <section class="shelf">
+        <!-- Book 1 -->
+        <article class="book-card">
+          <div class="book-cover">
+            <div class="book-spine" style="background: var(--sub-cobalt)"></div>
+            <div class="ribbon" style="background: var(--sub-cobalt)"></div>
+            <div class="book-preview">
+              <svg viewBox="0 0 240 250">
+                <defs><pattern id="bg" width="16" height="16" patternUnits="userSpaceOnUse"><path d="M16 0H0V16" fill="none" stroke="var(--paper-grid)" stroke-width="1"/></pattern></defs>
+                <rect width="240" height="250" fill="url(#bg)"/>
+                <rect x="20" y="24" width="124" height="12" rx="3" fill="var(--hl-amber)" opacity="0.45"/>
+                <text x="22" y="34" font-size="11.5" font-weight="700" fill="var(--ink-primary)">Double Integrals</text>
+                <text x="22" y="64" font-size="12" fill="var(--ink-blue)" font-style="italic">∬_R f(x,y) · r dr dθ</text>
+                <g transform="translate(148, 128)">
+                  <line x1="-54" y1="22" x2="62" y2="22" stroke="var(--text-tertiary)" stroke-width="1.1"/>
+                  <line x1="0" y1="68" x2="0" y2="-40" stroke="var(--text-tertiary)" stroke-width="1.1"/>
+                  <path d="M-38 22 A38 38 0 0 1 38 22 Z" fill="var(--hl-sage)" opacity="0.4" stroke="var(--ink-blue)" stroke-width="1.7"/>
+                </g>
+                <path d="M22 206 Q78 200 144 208 M22 224 Q92 219 162 225" stroke="var(--ink-primary)" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+              </svg>
+            </div>
+          </div>
+          <div class="book-body">
+            <div class="book-info">
+              <span class="course-code" style="background: rgba(47,85,151,0.12); color: var(--sub-cobalt);">MATH II</span>
+              <div class="book-title">Week 05: Double Integrals &amp; Polar</div>
+              <div class="book-meta"><span>12 หน้า</span><span>·</span><span>แก้ไข 10 นาทีที่แล้ว</span></div>
+            </div>
+            <button class="more-btn" aria-label="เมนูสมุด"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+          </div>
+        </article>
+
+        <!-- Book 2 -->
+        <article class="book-card">
+          <div class="book-cover">
+            <div class="book-spine" style="background: var(--sub-terracotta)"></div>
+            <div class="ribbon" style="background: var(--sub-terracotta)"></div>
+            <div class="book-preview">
+              <svg viewBox="0 0 240 250">
+                <rect width="240" height="250" fill="url(#bg)"/>
+                <rect x="20" y="24" width="134" height="12" rx="3" fill="var(--hl-amber)" opacity="0.4"/>
+                <text x="22" y="34" font-size="11.5" font-weight="700" fill="var(--ink-primary)">Fourier Transform x(t)</text>
+                <line x1="20" y1="124" x2="216" y2="124" stroke="var(--text-tertiary)" stroke-width="1.1"/>
+                <line x1="118" y1="64" x2="118" y2="184" stroke="var(--text-tertiary)" stroke-width="1.1"/>
+                <path d="M22 124 Q46 136 66 114 T100 124 Q112 68 118 68 Q124 68 136 124 T170 114 Q190 136 214 124" stroke="var(--sub-terracotta)" stroke-width="2.1" fill="none" stroke-linecap="round"/>
+                <text x="22" y="214" font-size="11" fill="var(--ink-primary)">X(jω) = ∫ x(t)e^(-jωt) dt</text>
+              </svg>
+            </div>
+          </div>
+          <div class="book-body">
+            <div class="book-info">
+              <span class="course-code" style="background: rgba(200,90,50,0.13); color: var(--sub-terracotta);">SIGNAL</span>
+              <div class="book-title">LTI Systems &amp; Fourier Transform</div>
+              <div class="book-meta"><span>9 หน้า</span><span>·</span><span>แก้ไขเมื่อวาน</span></div>
+            </div>
+            <button class="more-btn" aria-label="เมนูสมุด"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+          </div>
+        </article>
+
+        <!-- Book 3 -->
+        <article class="book-card">
+          <div class="book-cover">
+            <div class="book-spine" style="background: var(--sub-pine)"></div>
+            <div class="book-preview">
+              <svg viewBox="0 0 240 250">
+                <g stroke="var(--paper-rule)" stroke-width="1">
+                  <line x1="0" y1="50" x2="240" y2="50"/><line x1="0" y1="78" x2="240" y2="78"/>
+                  <line x1="0" y1="106" x2="240" y2="106"/><line x1="0" y1="134" x2="240" y2="134"/>
+                  <line x1="0" y1="162" x2="240" y2="162"/><line x1="0" y1="190" x2="240" y2="190"/>
+                  <line x1="0" y1="218" x2="240" y2="218"/>
+                </g>
+                <text x="22" y="38" font-size="11.5" font-weight="700" fill="var(--ink-primary)">Graph Theory &amp; Trees</text>
+                <g stroke="var(--sub-pine)" stroke-width="1.7" fill="var(--paper-bg)">
+                  <line x1="120" y1="72" x2="72" y2="120"/><line x1="120" y1="72" x2="168" y2="120"/>
+                  <line x1="72" y1="120" x2="46" y2="168"/><line x1="72" y1="120" x2="98" y2="168"/>
+                  <line x1="168" y1="120" x2="168" y2="168"/>
+                  <circle cx="120" cy="72" r="11"/><circle cx="72" cy="120" r="11"/><circle cx="168" cy="120" r="11"/>
+                  <circle cx="46" cy="168" r="10"/><circle cx="98" cy="168" r="10"/><circle cx="168" cy="168" r="10"/>
+                </g>
+                <text x="22" y="210" font-size="11" fill="var(--ink-primary)">|E| = |V| - 1  (Tree Proof)</text>
+              </svg>
+            </div>
+          </div>
+          <div class="book-body">
+            <div class="book-info">
+              <span class="course-code" style="background: rgba(45,106,79,0.13); color: var(--sub-pine);">DISCRETE</span>
+              <div class="book-title">Graph Theory &amp; Proof Drills</div>
+              <div class="book-meta"><span>6 หน้า</span><span>·</span><span>4 วันที่แล้ว</span></div>
+            </div>
+            <button class="more-btn" aria-label="เมนูสมุด"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    if (params.get('theme') === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+    document.getElementById('themeBtn')?.addEventListener('click', () => {
+      const r = document.documentElement;
+      r.setAttribute('data-theme', r.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+  </script>
+</body>
+</html>

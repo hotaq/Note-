@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import * as ink from "./ink";
-import type { Bg, History, Notebook, Page, Stroke, Subject, Tool } from "./ink";
+import type { Bg, History, Notebook, Page, Stroke, Tool } from "./ink";
 import "./App.css";
 
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -12,6 +12,7 @@ const COLOR_LABEL: Record<string, string> = {
 
 const ICON: Record<string, string> = {
   back: "M15 18l-6-6 6-6",
+  pencil: "M17 3a2.85 2.83 0 114 4L7.5 20.5 2 22l1.5-5.5Z",
   undo: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11",
   redo: "M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13",
   pen: "M4 20l4-1L19 8a2.1 2.1 0 00-3-3L5 16l-1 4z",
@@ -25,6 +26,7 @@ const ICON: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   close: "M6 6l12 12M18 6L6 18",
+  check: "M20 6L9 17l-5-5",
   edit: "M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4",
   moon: "M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z",
   sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
@@ -35,6 +37,21 @@ const ICON: Record<string, string> = {
 export const Icon = ({ name }: { name: string }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={name === "more" ? "dots" : undefined}>
     <path d={ICON[name]} />
+  </svg>
+);
+
+// Visual Nib tool icons (spec v2): the pen tip / highlighter chisel show the ink colour actually selected
+const Nib = ({ tool, color }: { tool: Tool; color: string }) => (
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className="nib">
+    {tool === "pen" && <>
+      <path className="nib-body" d="M6 21l2.5-7.5L17 5a2.1 2.1 0 0 1 3 3l-8.5 8.5L6 21z" />
+      <path d="M6 21l2.5-7.5 3 3L6 21z" style={{ fill: color, stroke: "none" }} />
+    </>}
+    {tool === "hl" && <>
+      <path d="M5 18l4-4 8-8 3 3-8 8-4 4H5v-3z" />
+      <path d="M4 20h7l-2-3H6l-2 3z" style={{ fill: color, stroke: "none" }} />
+    </>}
+    {tool === "eraser" && <path d="M7 20l-4-4a2 2 0 0 1 0-2.8l8.8-8.8a2 2 0 0 1 2.8 0l5 5a2 2 0 0 1 0 2.8L12 20H7zM12.5 5.5l6 6" />}
   </svg>
 );
 
@@ -126,7 +143,6 @@ const IDLE: Cur = { id: null, type: "", page: null, live: null, before: null, er
 
 type Props = {
   nb: Notebook; // mutable model shared with the library; `bump` re-renders the chrome
-  subject: Subject | undefined;
   theme: string;
   toggleTheme: () => void;
   save: (nb: Notebook) => Promise<void>;
@@ -136,7 +152,7 @@ type Props = {
   onExport: () => void;
 };
 
-export default function Editor({ nb, subject, theme, toggleTheme, save: persist, stash, onBack, onRename, onExport }: Props) {
+export default function Editor({ nb, theme, toggleTheme, save: persist, stash, onBack, onRename, onExport }: Props) {
   const [ver, bump] = useReducer((x: number) => x + 1, 0);
   const [tool, setTool] = useState<Tool>("pen");
   const [colors, setColors] = useState({ pen: "primary", hl: "yellow" });
@@ -202,12 +218,12 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   };
 
   function fitView() {
-    const v = view.current, landscape = v.w >= 900;
-    const top = landscape ? 10 + 56 + 16 : 16; // landscape toolbar floats over the canvas
-    v.fit = landscape ? Math.min((v.w * 0.88) / ink.PAGE_W, (v.h - top - 16) / ink.PAGE_H) : (v.w - 32) / ink.PAGE_W;
+    const v = view.current;
+    // v2: fit width, up to 860px wide in landscape (the stage already stops above the bottom capsule)
+    v.fit = (v.w >= 900 ? Math.min(860, v.w - 48) : v.w - 32) / ink.PAGE_W;
     v.zoom = 1;
     v.ox = (v.w - ink.PAGE_W * v.fit) / 2;
-    v.oy = top;
+    v.oy = 16;
     bump();
     draw();
   }
@@ -490,8 +506,9 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   const hh = h();
   const n = nb.pages.length;
   const sizeTool = pop?.startsWith("size:") ? (pop.slice(5) as Tool) : tool;
-  const sizePop = (
-    <div className="popover" data-pop role="menu" aria-label={`ขนาด${TOOL_LABEL[sizeTool]}`}>
+  // cls "right": the size chip sits at the strip's right end in portrait, so its popover opens leftwards
+  const sizePop = (cls = "") => (
+    <div className={`popover ${cls}`} data-pop role="menu" aria-label={`ขนาด${TOOL_LABEL[sizeTool]}`}>
       {ink.SIZES[sizeTool].map((s) => (
         <button key={s} className="icon-btn" aria-pressed={sizes[sizeTool] === s} aria-label={`${s}px`}
           onClick={() => { setSizes({ ...sizes, [sizeTool]: s }); setPop(null); }}>
@@ -505,23 +522,60 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
   );
   const swatches = tool === "hl" ? ink.HL_COLORS : ink.PEN_COLORS;
 
+  const inkOf = (t: "pen" | "hl") => `var(--${t === "hl" ? "hl" : "ink"}-${colors[t]})`;
+
   return (
     <div className="editor">
       <header className="topbar">
         <div className="tb-left">
-          <button className="ghost-btn" onClick={goLibrary}><Icon name="back" />ไลบรารี</button>
-          <button className="ghost-btn nb-title" onClick={onRename} aria-label={`แก้ไขชื่อสมุด ${nb.title}`}>{nb.title}</button>
-          <span className="badge"><i style={{ background: `var(--subject-${subject?.color ?? "slate"})` }} />{subject?.name ?? "ทั่วไป"}</span>
+          <button className="icon-btn" onClick={goLibrary} aria-label="กลับไปไลบรารี"><Icon name="back" /></button>
+          <button className="ghost-btn nb-title" onClick={onRename} aria-label={`แก้ไขชื่อสมุด ${nb.title}`}><span>{nb.title}</span></button>
+          {save.state === "saved" ? (
+            // quiet ambient indicator: a small tick; text/buttons only while saving or on error
+            <span className="save-pill saved" role="status" aria-label="บันทึกแล้ว" title="บันทึกแล้ว"><Icon name="check" /></span>
+          ) : (
+            <button className={`save-pill ${save.state}`} role="status" aria-live="polite" title={save.why}
+              onClick={async () => save.state === "error" && !(await flush()) && setToast(`บันทึกไม่สำเร็จ: ${save.why}`)}>
+              {save.state === "saving" ? "กำลังบันทึก..." : "บันทึกไม่สำเร็จ · ลองใหม่"}
+            </button>
+          )}
         </div>
-        <button className={`save-pill ${save.state}`} role="status" aria-live="polite"
-          title={save.why} onClick={async () => save.state === "error" && !(await flush()) && setToast(`บันทึกไม่สำเร็จ: ${save.why}`)}>
-          <i />
-          {save.state === "saved" ? "บันทึกแล้ว" : save.state === "saving" ? "กำลังบันทึก..." : "บันทึกไม่สำเร็จ (แตะเพื่อลองใหม่)"}
-        </button>
+
+        <div className="toolbar" role="toolbar" aria-label="เครื่องมือเขียน">
+          <button className="icon-btn" aria-label="ย้อนกลับ (Undo)" disabled={!hh.undo.length} onClick={doUndo}><Icon name="undo" /></button>
+          <button className="icon-btn" aria-label="ทำซ้ำ (Redo)" disabled={!hh.redo.length} onClick={doRedo}><Icon name="redo" /></button>
+          <span className="sep" />
+          {(["pen", "hl", "eraser"] as Tool[]).map((t) => (
+            <span key={t} className="anchor" data-pop>
+              <button className="nib-btn" aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} onClick={() => pickTool(t)}>
+                <Nib tool={t} color={t === "eraser" ? "" : inkOf(t)} />
+              </button>
+              {pop === `size:${t}` && sizePop()}
+            </span>
+          ))}
+          {tool !== "eraser" && <span className="sep" />}
+          {tool !== "eraser" && (
+            // the only scrolling part of the capsule (narrow screens): popovers live outside it, so nothing is clipped
+            <div className="swatches">
+              {swatches.map((c) => (
+                <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
+                  onClick={() => setColors({ ...colors, [tool]: c })}>
+                  <i style={{ background: `var(${tool === "hl" ? "--hl" : "--ink"}-${c})` }} />
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="sep" />
+          {anchor("size",
+            <button className="size-chip" aria-label={`ขนาด ${sizes[tool]}px`} onClick={() => setPop(pop === "size" ? null : "size")}>
+              <span className={`size-dot ${tool}`} style={{ background: tool === "eraser" ? undefined : inkOf(tool) }} />{sizes[tool]}
+            </button>,
+            sizePop("right"),
+          )}
+        </div>
+
         <div className="tb-right">
-          <button className="ghost-btn mono" onClick={() => setDrawer(true)} aria-label={`รายการหน้า ${nb.current + 1}/${n}`}>
-            <Icon name="pages" />{nb.current + 1}/{n}
-          </button>
+          <button className="icon-btn" onClick={() => setDrawer(true)} aria-label={`รายการหน้า ${nb.current + 1}/${n}`}><Icon name="pages" /></button>
           {anchor("paper",
             <button className="icon-btn" aria-label="พื้นหลังกระดาษ" onClick={() => setPop(pop === "paper" ? null : "paper")}><Icon name="paper" /></button>,
             <div className="popover menu right" data-pop role="menu">
@@ -531,7 +585,7 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
               ))}
             </div>,
           )}
-          <button className="ghost-btn" onClick={async () => { if (cur.current.id !== null) endDraw(); await flush(); onExport(); }}><Icon name="download" />PDF</button>
+          <button className="icon-btn" aria-label="ส่งออก PDF" onClick={async () => { if (cur.current.id !== null) endDraw(); await flush(); onExport(); }}><Icon name="share" /></button>
           {anchor("more",
             <button className="icon-btn" aria-label="เมนูเพิ่มเติม" onClick={() => setPop(pop === "more" ? null : "more")}><Icon name="more" /></button>,
             <div className="popover menu right" data-pop role="menu">
@@ -545,46 +599,21 @@ export default function Editor({ nb, subject, theme, toggleTheme, save: persist,
         </div>
       </header>
 
-      <div className="toolbar" role="toolbar" aria-label="เครื่องมือเขียน">
-        <button className="icon-btn" aria-label="ย้อนกลับ (Undo)" disabled={!hh.undo.length} onClick={doUndo}><Icon name="undo" /></button>
-        <button className="icon-btn" aria-label="ทำซ้ำ (Redo)" disabled={!hh.redo.length} onClick={doRedo}><Icon name="redo" /></button>
-        <span className="sep" />
-        {(["pen", "hl", "eraser"] as Tool[]).map((t) => (
-          <span key={t} className="anchor" data-pop>
-            <button className="icon-btn" aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} onClick={() => pickTool(t)}><Icon name={t} /></button>
-            {pop === `size:${t}` && sizePop}
-          </span>
-        ))}
-        <span className="sep" />
-        {tool !== "eraser" && swatches.map((c) => (
-          <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
-            onClick={() => setColors({ ...colors, [tool]: c })}>
-            <i style={{ background: `var(${tool === "hl" ? "--hl" : "--ink"}-${c})` }} />
-          </button>
-        ))}
-        {anchor("size",
-          <button className="icon-btn" aria-label={`ขนาด ${sizes[tool]}px`} onClick={() => setPop(pop === "size" ? null : "size")}>
-            <span className={`size-dot ${tool}`} style={{
-              width: Math.min(sizes[tool], 22) + 4, height: Math.min(sizes[tool], 22) + 4,
-              background: tool === "eraser" ? undefined : `var(--${tool === "hl" ? "hl" : "ink"}-${colors[tool]})`,
-            }} />
-          </button>,
-          sizePop,
-        )}
-      </div>
-
       <main className="viewport">
-        <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
-          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
-          onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
-        <div className="corner">
-          <button className="pill mono" onClick={fitView} aria-label="รีเซ็ตซูม">{Math.round(view.current.zoom * 100)}%</button>
-          <div className="pill nav">
-            <button className="icon-btn" aria-label="หน้าก่อนหน้า" disabled={nb.current === 0} onClick={() => goPage(nb.current - 1)}><Icon name="left" /></button>
-            <button className="ghost-btn mono" onClick={() => setDrawer(true)}>{nb.current + 1} / {n}</button>
-            <button className="icon-btn" aria-label="หน้าถัดไป" disabled={nb.current === n - 1} onClick={() => goPage(nb.current + 1)}><Icon name="right" /></button>
-            <button className="icon-btn accent" aria-label="เพิ่มหน้าใหม่" onClick={addPage}><Icon name="plus" /></button>
-          </div>
+        <div className="stage">
+          <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
+            onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+            onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
+        </div>
+        <div className="dock" role="navigation" aria-label="ควบคุมหน้าและซูม">
+          <span className="pencil-tag only-land"><Icon name="pencil" />{fingerDraw ? "นิ้ว + Pencil" : "Pencil"}</span>
+          <span className="sep only-land" />
+          <button className="icon-btn mono" onClick={fitView} aria-label="รีเซ็ตซูม">{Math.round(view.current.zoom * 100)}%</button>
+          <span className="sep" />
+          <button className="icon-btn" aria-label="หน้าก่อนหน้า" disabled={nb.current === 0} onClick={() => goPage(nb.current - 1)}><Icon name="left" /></button>
+          <button className="ghost-btn mono" onClick={() => setDrawer(true)}>{nb.current + 1} / {n}</button>
+          <button className="icon-btn" aria-label="หน้าถัดไป" disabled={nb.current === n - 1} onClick={() => goPage(nb.current + 1)}><Icon name="right" /></button>
+          <button className="icon-btn accent" aria-label="เพิ่มหน้าใหม่" onClick={addPage}><Icon name="plus" /></button>
         </div>
       </main>
 
