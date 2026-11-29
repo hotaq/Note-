@@ -3736,6 +3736,8 @@ dependencies = [
 name = "tauri-ipad"
 version = "0.1.0"
 dependencies = [
+ "block2",
+ "objc2",
  "serde",
  "serde_json",
  "tauri",

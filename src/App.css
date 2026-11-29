@@ -110,6 +110,12 @@ button.nb-title span { display: -webkit-box; -webkit-box-orient: vertical; -webk
   .tb-right { grid-area: right; }
   .toolbar { grid-area: tools; justify-content: space-between; } /* no overflow here: it would clip the size popovers (BUG-22) */
 }
+/* phones / narrow Split View: tighter capsule so the size chip stays inside it (#9) */
+@media (max-width: 419.98px) {
+  .toolbar { padding: 2px; gap: 0; }
+  .toolbar .sep { margin: 0; }
+  .size-chip { padding: 0 6px; }
+}
 
 /* ---------- canvas stage + unified bottom capsule ---------- */
 .viewport { position: relative; flex: 1; min-height: 0; }
@@ -251,12 +257,12 @@ button.nb-title span { display: -webkit-box; -webkit-box-orient: vertical; -webk
 .meta .subj { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* long subject names truncate; the time stays on the line */
 .meta .subj .dot { margin-right: 6px; vertical-align: 0; }
 .meta > span:last-child { flex: none; }
-.continue-card .meta .time { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* very narrow: both shrink, subject never alone */
-/* library cards are narrow (137–200px): subject and edit time on two deliberate lines, no "·" (BUG-24, UX/UI) */
-.card-text .meta { flex-direction: column; align-items: stretch; gap: 2px; }
-.card-text .meta .subj, .card-text .meta .time { overflow: hidden; text-overflow: ellipsis; }
-.card-text .meta .time { color: var(--text-tertiary); }
-.card-text .meta .mid-dot { display: none; }
+/* library cards are narrow (137–200px): subject and edit time on two deliberate lines, no "·" (BUG-24, UX/UI);
+   the continue row too, so the subject gets its own line and only a long time shortens (BUG-27) */
+.card-text .meta, .continue-text .meta { flex-direction: column; align-items: stretch; gap: 2px; }
+.card-text .meta .subj, .card-text .meta .time, .continue-text .meta .subj, .continue-text .meta .time { overflow: hidden; text-overflow: ellipsis; }
+.card-text .meta .time, .continue-text .meta .time { color: var(--text-tertiary); }
+.card-text .meta .mid-dot, .continue-text .meta .mid-dot { display: none; }
 
 .grid {
   list-style: none; display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-4);

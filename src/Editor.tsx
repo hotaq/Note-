@@ -202,6 +202,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const [toast, setToast] = useState("");
 
   const canvas = useRef<HTMLCanvasElement>(null);
+  const swatchRow = useRef<HTMLDivElement>(null);
   const dlg = useRef<HTMLDialogElement>(null);
   const view = useRef({ w: 0, h: 0, fit: 1, zoom: 1, ox: 0, oy: 0 });
   const hist = useRef(new WeakMap<Page, History>());
@@ -540,6 +541,14 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
 
   useEffect(() => draw(), [theme]);
 
+  // The colour row scrolls on narrow screens: keep the selected colour in view after a resize or a change (#8, WebKit)
+  useEffect(() => {
+    const show = () => swatchRow.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    show();
+    window.addEventListener("resize", show);
+    return () => window.removeEventListener("resize", show);
+  }, [tool, colors]);
+
   useEffect(() => {
     const close = (e: PointerEvent) => !(e.target as Element).closest("[data-pop]") && setPop(null);
     window.addEventListener("pointerdown", close, true);
@@ -610,7 +619,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           {tool !== "eraser" && <span className="sep" />}
           {tool !== "eraser" && (
             // the only scrolling part of the capsule (narrow screens): popovers live outside it, so nothing is clipped
-            <div className="swatches">
+            <div className="swatches" ref={swatchRow}>
               {swatches.map((c) => (
                 <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
                   onClick={() => setColors({ ...colors, [tool]: c })}>

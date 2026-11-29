@@ -52,6 +52,76 @@ async fn save_pdf(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
     Ok(Some(path.display().to_string()))
 }
 
+/// iPad: the system Share Sheet as a popover pointing at the share button (#13). navigator.share in WKWebView
+/// has no anchor, so iPadOS showed it in the top-left corner. `rect` = the button in CSS px (= web view points).
+/// Only files this app exported (Documents/<valid name>.pdf) can be shared.
+#[tauri::command]
+fn share_pdf(window: tauri::WebviewWindow, path: String, rect: [f64; 4]) -> Result<(), String> {
+    #[cfg(target_os = "ios")]
+    {
+        let doc = window.path().document_dir().map_err(|e| e.to_string())?;
+        let path = PathBuf::from(path);
+        if !shareable(&doc, &path) {
+            return Err("share_pdf: not an exported PDF".into());
+        }
+        return ios::present_share_sheet(&window, &path, rect);
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = (window, path, rect);
+        Err("share_pdf: iPad only".into())
+    }
+}
+
+/// An exported PDF that exists, directly in the app's Documents folder
+#[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+fn shareable(doc: &Path, path: &Path) -> bool {
+    path.parent() == Some(doc)
+        && path.file_name().and_then(|n| n.to_str()).is_some_and(valid_name)
+        && path.is_file()
+}
+
+#[cfg(target_os = "ios")]
+mod ios {
+    use objc2::encode::{Encode, Encoding};
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{class, msg_send};
+    use std::path::Path;
+
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct CGRect([f64; 4]); // origin.x, origin.y, size.width, size.height
+    unsafe impl Encode for CGRect {
+        const ENCODING: Encoding = Encoding::Struct(
+            "CGRect",
+            &[Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]), Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING])],
+        );
+    }
+
+    // UIActivityViewController with the file, presented from the web view's controller as a popover anchored on rect
+    pub fn present_share_sheet(window: &tauri::WebviewWindow, path: &Path, rect: [f64; 4]) -> Result<(), String> {
+        let file = std::ffi::CString::new(path.to_str().ok_or("bad path")?).map_err(|e| e.to_string())?;
+        window
+            .with_webview(move |wv| unsafe {
+                let path: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: file.as_ptr()];
+                let url: *mut AnyObject = msg_send![class!(NSURL), fileURLWithPath: path];
+                let items: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: url];
+                let sheet: *mut AnyObject = msg_send![class!(UIActivityViewController), alloc];
+                let sheet: *mut AnyObject =
+                    msg_send![sheet, initWithActivityItems: items, applicationActivities: std::ptr::null_mut::<AnyObject>()];
+                let popover: *mut AnyObject = msg_send![sheet, popoverPresentationController];
+                if !popover.is_null() {
+                    let _: () = msg_send![popover, setSourceView: wv.inner() as *mut AnyObject];
+                    let _: () = msg_send![popover, setSourceRect: CGRect(rect)];
+                }
+                let done: Option<&block2::Block<dyn Fn()>> = None;
+                let _: () = msg_send![wv.view_controller() as *mut AnyObject, presentViewController: sheet, animated: Bool::YES, completion: done];
+                let _: () = msg_send![sheet, release]; // alloc/init owned it; presenting keeps its own reference
+            })
+            .map_err(|e| e.to_string())
+    }
+}
+
 /// A plain, visible .pdf file name. Folders and ".." are rejected, not stripped silently.
 fn valid_name(name: &str) -> bool {
     !name.contains(['/', '\\'])
@@ -95,7 +165,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![save_pdf])
+        .invoke_handler(tauri::generate_handler![save_pdf, share_pdf])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
@@ -117,6 +187,20 @@ mod tests {
         for bad in ["../x.pdf", "/tmp/x.pdf", "a/b.pdf", "a\\b.pdf", "x..pdf", ".hidden.pdf", ".pdf", "x.txt", ""] {
             assert!(!valid_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn shares_only_exported_pdfs() {
+        let doc = std::env::temp_dir().join(format!("cedt-share-test-{}", std::process::id()));
+        std::fs::create_dir_all(doc.join("sub")).unwrap();
+        for f in ["a.pdf", "sub/b.pdf", "c.txt"] {
+            std::fs::write(doc.join(f), b"%PDF-").unwrap();
+        }
+        assert!(shareable(&doc, &doc.join("a.pdf")));
+        for bad in [doc.join("sub/b.pdf"), doc.join("c.txt"), doc.join("missing.pdf"), doc.join("../a.pdf"), PathBuf::from("/etc/hosts")] {
+            assert!(!shareable(&doc, &bad), "{}", bad.display());
+        }
+        std::fs::remove_dir_all(&doc).unwrap();
     }
 
     #[test]
