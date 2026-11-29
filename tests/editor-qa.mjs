@@ -49,8 +49,7 @@ const clickSel = async (sel, wait = 120) => {
 const click = (l, w) => clickSel(label(l), w);
 // paper -> screen, mirrors fitView() at zoom 100% without pan
 const geo = () => js(`(() => { const r = document.querySelector('canvas').getBoundingClientRect();
-  const land = r.width >= 900, top = land ? 82 : 16;
-  const fit = land ? Math.min(r.width * 0.88 / 794, (r.height - top - 16) / 1123) : (r.width - 32) / 794;
+  const top = 16, fit = (r.width >= 900 ? Math.min(860, r.width - 48) : r.width - 32) / 794; // v2 fit width
   return { cl: r.left, ct: r.top, left: r.left + (r.width - 794 * fit) / 2, top: r.top + top, fit }; })()`);
 const at = (g, [x, y]) => ({ x: g.left + x * g.fit, y: g.top + y * g.fit });
 const penEvt = (type, p, force, buttons = 1) =>
@@ -87,7 +86,7 @@ const notebooks = async () => Promise.all((await dbKeys()).filter((k) => k.start
 const failWrites = () => js("window.__put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException('quota test', 'QuotaExceededError') }");
 const healWrites = () => js("IDBObjectStore.prototype.put = window.__put");
 const mkNb = (id, title, subjectId = null, extra = {}) => ({ v: 1, id, title, subjectId, updatedAt: Date.now() - 60000, current: 0, pages: [{ bg: "grid", strokes: [] }], ...extra });
-const pill = () => js("document.querySelector('.save-pill').textContent");
+const pill = () => js("((e) => e.textContent || e.getAttribute('aria-label'))(document.querySelector('.save-pill'))"); // v2: saved = a tick with aria-label
 const zoom = () => js(`${label("รีเซ็ตซูม")}.textContent`);
 const disabled = (l) => js(`${label(l)}.disabled`);
 const waitSaved = async () => {
@@ -141,7 +140,7 @@ const openTab = async () => {
   // default: a web view without file sharing (the export dialog closes with a toast); PR #5 sections opt back in
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "navigator.canShare = () => false;" });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
-  await size(1180, 820);
+  await size(1180, 1400); // v2 fit-width: a tall landscape window keeps the whole sheet reachable
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
 };
 const wipe = async () => { // empty app, library open
@@ -412,7 +411,7 @@ try {
   await section("AC-SAV-02 flush", async () => {
     await pen(line(100, 200, 600, 200));
     check("still unsaved right after pen up", (await saved()).pages[0].strokes.length === 0);
-    await clickSel(byText(".ghost-btn", "ไลบรารี"), 120);
+    await clickSel(label("กลับไปไลบรารี"), 120);
     check("back flushes immediately and shows the library", (await saved()).pages[0].strokes.length === 1 && (await js("!!document.querySelector('.library')")));
     await openCard("สมุด QA");
     check("stroke is there after reopening", (await strokes()) === 1);
@@ -428,7 +427,7 @@ try {
     await clickSel("document.querySelector('.save-pill')", 300);
     check("tapping error pill shows the reason (spec 4.5)", await js("document.body.innerText.includes('quota test')"));
     await shot("qa-pr2-save-error.png");
-    await clickSel(byText(".ghost-btn", "ไลบรารี"), 400);
+    await clickSel(label("กลับไปไลบรารี"), 400);
     check("back refuses to leave while the save fails", await js("!!document.querySelector('canvas') && !document.querySelector('.library')"));
     await healWrites();
     await clickSel("document.querySelector('.save-pill')", 300);
@@ -605,20 +604,20 @@ try {
   const primaryDisabled = () => js(`${q("dialog[open] .primary-btn")}.disabled`);
   const cancel = () => clickSel(byText("dialog[open] .secondary-btn", "ยกเลิก"), 300);
   const confirmYes = () => clickSel(q("dialog[open] .destructive-btn"), 400);
-  const newNb = () => clickSel(q(".lib-top .primary-btn"), 300);
-  const side = (name) => clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name').textContent === '${name}')`, 250);
+  const newNb = () => clickSel(q(".lib-top .cta-btn"), 300);
+  const side = (name) => clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent === '${name}')`, 250);
   const cardMenu = async (t, item) => {
     await js(`${card(t)}.scrollIntoView({ block: "center" })`);
     await clickSel(`${card(t)}.querySelector('[aria-label^="เมนูสมุด"]')`, 200);
     if (item) await clickSel(byText(".card .menu-item", item), 300);
   };
-  const back = () => clickSel(byText(".ghost-btn", "ไลบรารี"), 500);
+  const back = () => clickSel(label("กลับไปไลบรารี"), 500);
   const stroke = (y) => ({ tool: "pen", color: "primary", size: 2.5, pts: [100, y, 0.5, 600, y, 0.5] });
   const SUBJ = [{ id: "s1", name: "Math II", color: "blue" }, { id: "s2", name: "Signal", color: "orange" }];
   const seed = async (subjects, nbs = []) => { await dbPut([["subjects", subjects], ...nbs.map((n) => [`nb:${n.id}`, n])]); await load(); };
 
   await section("AC-LIB-01/02 create subject", async () => {
-    check("first run: empty library with CTA", (await text(".empty")).includes("ยังไม่มีสมุดโน้ต") && (await has(".empty .primary-btn")));
+    check("first run: empty library with CTA", (await text(".empty")).includes("ยังไม่มีสมุดโน้ต") && (await has(".empty .cta-btn")));
     await clickSel(q(".add-subject"), 300);
     check("blank name: save disabled", await primaryDisabled());
     await type("dialog input", "    ");
@@ -648,7 +647,7 @@ try {
     await seed(SUBJ);
     await side("Signal");
     check("BUG empty subject text (spec 3.1) even when the app has no notebooks yet", (await text(".empty")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"), await text(".empty p"));
-    await clickSel(q(".empty .primary-btn"), 300);
+    await clickSel(q(".empty .cta-btn"), 300);
     check("CTA preselects the filtered subject, grid default", (await js(`${q("dialog select")}.value`)) === "s2" && (await text('dialog [role="radio"][aria-checked="true"]')) === "ตารางกริด");
     check("blank title: create disabled", await primaryDisabled());
     await type("dialog input", "   "); await enter();
@@ -660,7 +659,7 @@ try {
     check("create opens the editor", await has("canvas[data-strokes]"));
     check("stored with chosen subject and grid", nb?.title === "Week 05" && nb.subjectId === "s1" && nb.pages[0].bg === "grid", JSON.stringify(nb));
     check("grid is painted", (await pixel(120, 500)).join() !== (await pixel(60, 500)).join());
-    check("editor header shows title and subject", (await text(".nb-title")) === "Week 05" && (await text(".topbar .badge")) === "Math II");
+    check("editor header shows title", (await text(".nb-title")) === "Week 05");
     await pen(line(100, 200, 600, 200)); await back(); await side("สมุดทั้งหมด");
     check("back returns to the library with the card", (await has(".library")) && (await titles()).includes("Week 05"));
     await newNb(); await choose("Signal"); await type("dialog input", "Fourier"); await clickSel(byText("dialog .secondary-btn", "เส้นบรรทัด")); await primary();
@@ -679,7 +678,7 @@ try {
     const t2 = await stamp();
     check("BUG deleting a page counts as an edit (time + order)", t2 > t1 && (await titles())[0] === "Week 05", `updatedAt changed=${t2 > t1}, order=${await titles()}`);
     await openCard("Week 05"); await click("เพิ่มหน้าใหม่"); await back();
-    const meta = await js(`${card("Week 05")}.querySelector('p').textContent`);
+    const meta = await js(`${card("Week 05")}.textContent`);
     check("card shows subject, page count and edit time", /Math II/.test(meta) && /2 หน้า/.test(meta) && /แก้ไข/.test(meta), meta);
     await openCard("Fourier"); await back();
     await openCard("Week 05"); await click("หน้าก่อนหน้า"); await back();
@@ -747,7 +746,7 @@ try {
     await pen(line(100, 200, 600, 200)); // rename while the save is still pending
     await clickSel(q("button.nb-title"), 200); await type("dialog input", "ชื่อใหม่"); await choose("Signal"); await primary();
     await pen(line(100, 300, 600, 300)); await sleep(1500);
-    check("header and badge update", (await text(".nb-title")) === "ชื่อใหม่" && (await text(".topbar .badge")) === "Signal");
+    check("header title updates", (await text(".nb-title")) === "ชื่อใหม่");
     const nb = await saved();
     check("rename keeps ink drawn before and after", nb.title === "ชื่อใหม่" && nb.subjectId === "s2" && nb.pages[0].strokes.length === 2, `${nb.title}, strokes=${nb.pages[0].strokes.length}`);
     await back();
@@ -767,7 +766,7 @@ try {
     const long = "รายวิชาชื่อยาวมาก Signals and Systems 01";
     await seed([...SUBJ, { id: "s3", name: long.slice(0, 40), color: "purple" }, { id: "s4", name: "Discrete Math", color: "green" }, { id: "s5", name: "Data Structures", color: "slate" }],
       Array.from({ length: 8 }, (_, i) => mkNb(`n${i}`, i ? `สมุด ${i}` : "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60), `s${(i % 3) + 1}`, { pages: [{ bg: "grid", strokes: [stroke(100 + i * 40)] }] })));
-    for (const [w, h, cols, gap] of [[1180, 820, 4, 20], [900, 700, 3, 20], [899, 1100, 3, 16], [820, 1180, 3, 16], [768, 1024, 3, 16], [744, 1133, 2, 16]]) {
+    for (const [w, h, cols, gap] of [[1180, 820, 4, 22], [900, 700, 3, 22], [899, 1100, 3, 16], [820, 1180, 3, 16], [768, 1024, 3, 16], [744, 1133, 3, 16], [720, 1000, 3, 16], [719, 1000, 2, 16], [600, 960, 2, 16]]) {
       await size(w, h);
       const m = await js(`(() => { const g = getComputedStyle(${q(".grid")}), vis = (s) => { const e = document.querySelector(s); return e && getComputedStyle(e).display !== "none" ? e.getBoundingClientRect() : null; };
         const bad = [...document.querySelectorAll('button')].map((b) => ({ n: b.getAttribute('aria-label') || b.textContent.trim(), r: b.getBoundingClientRect(), chip: !!b.closest('.chips') }))
@@ -777,9 +776,9 @@ try {
           lines: Math.max(...[...document.querySelectorAll('.card h3')].map((e) => e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight))) }; })()`);
       const land = w >= 900;
       check(`${w}x${h}: ${cols} columns, gap ${gap}`, m.cols === cols && m.gap === gap, `${m.cols} cols, gap ${m.gap}`);
-      check(`${w}x${h}: ${land ? "sidebar 260, no chips" : "chip bar, no sidebar"}`, land ? Math.round(m.side) === 260 && !m.chips : !m.side && m.chips > 0, `sidebar=${m.side}, chips=${m.chips}`);
+      check(`${w}x${h}: ${land ? "sidebar 236, no chips" : "chip bar, no sidebar"}`, land ? Math.round(m.side) === 236 && !m.chips : !m.side && m.chips > 0, `sidebar=${m.side}, chips=${m.chips}`);
       check(`${w}x${h}: buttons >=44, no horizontal overflow, titles <=2 lines`, !m.bad.length && m.overflow <= 0 && m.lines < 2.1, `${m.bad.join("; ")} overflow=${m.overflow} lines=${m.lines.toFixed(1)}`);
-      info(`${w}x${h} heights`, `header ${m.top}px (spec ${land ? 64 : 56}), chip bar ${m.chips}px${land ? "" : " (spec 52)"}`);
+      info(`${w}x${h} heights`, `header ${m.top}px, chip bar ${m.chips}px`);
       if (!land) {
         const c = await js(`(() => { const bar = ${q(".chips")}.getBoundingClientRect(); const tappable = [...document.querySelectorAll('.chip')].slice(0, 2).every((e) => { const r = e.getBoundingClientRect(); return [r.top + 4, r.bottom - 4].every((y) => e.contains(document.elementFromPoint(r.left + r.width / 2, y))); }); return { h: Math.round(bar.height), tappable }; })()`);
         check(`${w}x${h}: BUG chip bar keeps its height with many notebooks`, c.h >= 52 && c.tappable, `bar ${c.h}px for 44px chips, fully tappable=${c.tappable}`);
@@ -795,11 +794,11 @@ try {
     }
     for (const [w, h] of [[744, 1133], [820, 1180], [1180, 820]]) {
       await size(w, h); await openCard("ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim());
-      const o = await js(`(() => { const r = ['.tb-left', '.save-pill', '.tb-right'].map((s) => document.querySelector(s).getBoundingClientRect()); const t = document.querySelector('button.nb-title').getBoundingClientRect(), p = r[1];
-        const bad = [...document.querySelectorAll('.topbar button')].filter((b) => { const x = b.getBoundingClientRect(); return x.width < 43.9 || x.height < 43.9 || x.right > innerWidth + 0.5; }).map((b) => (b.getAttribute('aria-label') || b.textContent).slice(0, 20) + " " + Math.round(b.getBoundingClientRect().width));
-        return { overlap: t.right > p.left + 0.5 || r[0].right > p.left + 0.5 || p.right > r[2].left + 0.5, bad, t: Math.round(t.width) }; })()`);
+      const o = await js(`(() => { const box = (e) => document.querySelector(e).getBoundingClientRect(), l = box('.tb-left'), m = box('.toolbar'), r = box('.tb-right'); const t = box('button.nb-title'), tick = box('.save-pill');
+        const row = innerWidth >= 900; const bad = [...document.querySelectorAll('.topbar button')].filter((b) => { const x = b.getBoundingClientRect(); return x.width < 43.9 || x.height < 43.9 || x.right > innerWidth + 0.5 || x.left < -0.5; }).map((b) => (b.getAttribute('aria-label') || b.textContent).slice(0, 20) + " " + Math.round(b.getBoundingClientRect().width));
+        return { overlap: t.right > r.left + 0.5 || tick.right > (row ? m.left : r.left) + 0.5 || (row ? m.right > r.left + 0.5 : m.top < l.bottom - 0.5), bad, t: Math.round(t.width) }; })()`);
       check(`${w}x${h}: 60-char title fits the editor top bar`, !o.overlap && !o.bad.length, `title width ${o.t}, overlap=${o.overlap} ${o.bad.join("; ")}`);
-      const icon = await js(`Math.round([...document.querySelectorAll('.topbar .ghost-btn')].find((b) => b.textContent.includes('ไลบรารี')).querySelector('svg').getBoundingClientRect().width)`);
+      const icon = await js(`Math.round(document.querySelector('[aria-label="กลับไปไลบรารี"] svg').getBoundingClientRect().width)`);
       check(`${w}x${h}: BUG back chevron stays visible with a long title`, icon >= 20, `chevron width ${icon}px of 22`);
       if (w === 744) await shot("qa-pr2-editor-long-title.png");
       await back();
@@ -996,7 +995,7 @@ try {
   await section("AC-PDF-01 whole notebook", async () => {
     await openApp(); await openCard("สมุด QA");
     await pen(line(100, 900, 600, 900)); // unsaved: the PDF button must flush first
-    await clickSel(byText(".topbar .ghost-btn", "PDF"), 150);
+    await clickSel(label("ส่งออก PDF"), 150);
     check("PDF button saves before opening the dialog", (await dlgOpen()) && (await saved()).pages[0].strokes.length === 3);
     const radios = await list('dialog [role="radio"][aria-checked="true"]'), switches = await js("[...document.querySelectorAll('dialog [role=switch]')].map((e) => e.getAttribute('aria-checked'))");
     check("defaults: whole notebook, both switches on, name from subject + title", radios.join() === "ทั้งสมุด (3 หน้า)" && switches.join() === "true,true" && (await js(`${q("dialog input")}.value`)) === "Math_II_สมุด_QA.pdf", `${radios} ${switches} ${await js(`${q("dialog input")}.value`)}`);
@@ -1021,18 +1020,18 @@ try {
     await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await clickSel(sw("เส้นบรรทัด")); await submit(); await exported();
     a = await analyze(); const [x1, x2] = a.pages.map((p) => p.px);
     check("background switch off: no grid/ruled lines, ink kept", a.count === 3 && white(x1.grid) && white(x2.rule) && lum(x1.ink) < 80 && x2.red[0] > 170, summary(a));
-    await openCard("สมุด QA"); await click("หน้าถัดไป"); await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await scope("เฉพาะหน้าปัจจุบัน");
+    await openCard("สมุด QA"); await click("หน้าถัดไป"); await clickSel(label("ส่งออก PDF"), 200); await scope("เฉพาะหน้าปัจจุบัน");
     await js("window.__blob = null"); await submit(); await exported(); a = await analyze();
     check("from the editor, current page follows page navigation", a.count === 1 && a.pages[0].px.green[1] > a.pages[0].px.green[0] + 40, summary(a));
   }, wipe);
 
   await section("AC-PDF-02 dark mode", async () => {
     await openApp(); await clickSel(q(".side-foot button"), 300); await openCard("สมุด QA");
-    await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await shot("qa-pr3-dialog-dark.png"); await submit(); await exported();
+    await clickSel(label("ส่งออก PDF"), 200); await shot("qa-pr3-dialog-dark.png"); await submit(); await exported();
     let a = await analyze(), [d1, d2] = a.pages.map((p) => p.px);
     check("white paper switch on: white paper, dark primary ink, light-theme lines", a.pages.every((p) => white(p.px.paper)) && lum(d1.ink) < 80 && d1.grid && lum(d1.grid) > 180 && lum(d2.rule) > 180, summary(a));
     check("export leaves the app in dark mode and no helper element behind", (await js("document.documentElement.dataset.theme")) === "dark" && (await js("document.querySelectorAll('[data-theme=light]').length")) === 0);
-    await clickSel(byText(".topbar .ghost-btn", "PDF"), 200); await clickSel(sw("กระดาษขาว")); await js("window.__blob = null"); await submit(); await exported();
+    await clickSel(label("ส่งออก PDF"), 200); await clickSel(sw("กระดาษขาว")); await js("window.__blob = null"); await submit(); await exported();
     a = await analyze(); [d1] = a.pages.map((p) => p.px);
     check("switch off: dark paper with light ink", lum(d1.paper) < 60 && lum(d1.ink) > 200, summary(a));
   }, wipe);
@@ -1080,7 +1079,7 @@ try {
     await js(`window.__calls = []; window.__TAURI_INTERNALS__ = { invoke: async (cmd, body, opts) => { __calls.push({ cmd, head: String.fromCharCode(...body.slice(0, 5)), name: opts.headers["x-file-name"] }); if (window.__fail) throw "disk full (test)"; return "/Users/test/Downloads/" + decodeURIComponent(opts.headers["x-file-name"]); } }; window.__fail = true`);
     await submit(); await sleep(800);
     check("save_pdf rejection is shown", (await text("dialog .error")).includes("disk full (test)"), await text("dialog .error"));
-    await js("window.__fail = false"); await submit(); await sleep(800);
+    await js("window.__fail = false"); await submit(); for (let i = 0; i < 80 && (await dlgOpen()); i++) await sleep(50); // poll: rendering can exceed a fixed wait
     const call = (await js("__calls")).at(-1);
     check("retry calls save_pdf with PDF bytes and an encoded name; toast shows the path", !(await dlgOpen()) && call.cmd === "save_pdf" && call.head === "%PDF-" && decodeURIComponent(call.name) === "Math_II_สมุด_QA.pdf" && (await text(".toast")).includes("/Users/test/Downloads/"), await text(".toast"));
     // 80-character cut of the default name falls in the middle of an emoji
@@ -1191,6 +1190,163 @@ try {
       await escape();
     }
     await size(1180, 820);
+  }, wipe);
+
+  // ======== PR #6: redesign v2 "Ink Canvas" (spec v2 5: AC-LIB-06, EDT-07..09, SAV-03, THM-02) ========
+  const css = (sel, prop) => js(`getComputedStyle(${q(sel)}).${prop}`);
+  const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
+  const LONG = "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim();
+  // every element matched by sel is >=44, inside the window and actually the thing under a finger
+  const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
+    const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
+  const SIZES_V2 = [[1180, 820], [1024, 700], [932, 700], [900, 700], [899, 1100], [820, 1180], [744, 1133]];
+
+  await section("AC-LIB-06 continue row and paper cards", async () => {
+    await dbPut([["subjects", SUBJ]]); await load();
+    check("no notebooks: continue row hidden, empty state shown", !(await has(".continue")) && (await has(".empty .cta-btn")));
+    await seed(SUBJ, [mkNb("old", "เก่าสุด", "s1", { updatedAt: 1000 }), mkNb("mid", "กลาง", "s2", { updatedAt: 2000 }),
+      mkNb("new", "ใหม่สุด", "s1", { updatedAt: 3000, current: 2, pages: [pg("grid", []), pg("grid", []), pg("blank", [ln(300, "red", "pen", 26)])] })]);
+    const names = () => list(".continue-card strong");
+    check("two most recently edited, newest first", (await names()).join() === "ใหม่สุด,กลาง", (await names()).join());
+    check("page tag shows the last read page", (await list(".continue-card .page-tag")).join() === "หน้า 3/3,หน้า 1/1", (await list(".continue-card .page-tag")).join());
+    const inked = () => js(`(() => { const c = ${q(".continue-card canvas")}, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] < 110 && d[i + 2] < 110) n++; return n; })()`);
+    check("preview draws the last read page", (await inked()) > 20, `${await inked()} red px`);
+    check("cards: no spine, page count tag bottom-right", !(await has(".card .spine")) && (await list(".count-tag")).join() === "3 หน้า,1 หน้า,1 หน้า" && (await js(`(() => { const t = ${q(".count-tag")}.getBoundingClientRect(), c = ${q(".card .cover")}.getBoundingClientRect(); return c.right - t.right < 16 && c.bottom - t.bottom < 16 && t.left > c.left; })()`)), (await list(".count-tag")).join());
+    check("sidebar footer: total pages + theme button", (await text(".side-foot")).includes("บันทึกบนเครื่อง · 5 หน้า") && (await has(".side-foot button")), await text(".side-foot"));
+    await shot("qa-pr6-library.png");
+    await side("Signal");
+    check("row follows the subject filter", (await names()).join() === "กลาง");
+    await side("สมุดทั้งหมด");
+    await clickSel(q(".continue-card"), 600);
+    check("tap opens that page directly", (await has("canvas[data-strokes]")) && !!(await center(label("รายการหน้า 3/3"))) && (await strokes()) === 1);
+    await click("หน้าก่อนหน้า"); await back();
+    check("turning pages updates the tag and preview", (await list(".continue-card .page-tag"))[0] === "หน้า 2/3" && (await inked()) === 0, `${(await list(".continue-card .page-tag"))[0]}, ${await inked()} red px`);
+    await cardMenu("ใหม่สุด", "ลบสมุด"); await confirmYes();
+    check("delete updates row and totals", (await names()).join() === "กลาง,เก่าสุด" && (await text(".side-foot")).includes("2 หน้า"));
+    await seed([...SUBJ, { id: "s3", name: "ว่าง", color: "green" }]); await side("ว่าง");
+    check("empty subject hides the row", !(await has(".continue")) && (await text(".empty")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"));
+    for (const [w, h] of SIZES_V2) { await size(w, h); await load();
+      const m = await js(`(() => { const c = [...document.querySelectorAll('.continue-card')].map((e) => e.getBoundingClientRect()); return { o: ${q(".lib-main")}.scrollWidth - ${q(".lib-main")}.clientWidth, cols: new Set(c.map((r) => Math.round(r.left))).size, h: c.map((r) => Math.round(r.height)) }; })()`);
+      const bad = await reachable(".continue-card, .lib-top button");
+      check(`${w}x${h}: continue row fits, controls reachable`, m.o <= 0 && !bad.length, `${bad.join("; ")} overflow=${m.o}`);
+      info(`${w}x${h} continue row`, `${m.cols} column(s)`);
+    }
+    await size(820, 1180); await load(); await clickSel(byText(".chip", "Math II"), 300);
+    info("portrait: edit/delete buttons of the selected subject", `${await js(`[...document.querySelectorAll('.chips [aria-label^="แก้ไขวิชา"], .chips [aria-label^="ลบวิชา"]')].map((b) => { const r = b.getBoundingClientRect(); return b.getAttribute('aria-label') + (r.right <= innerWidth ? ' visible' : ' needs horizontal scroll'); }).join(', ')`)}`);
+    await shot("qa-pr6-library-portrait.png");
+    await size(1180, 820);
+  }, wipe);
+
+  await section("AC-EDT-07 top bar layout in every save state", async () => {
+    await seed(SUBJ, [mkNb(NB, LONG, "s1", { pages: [pg("grid", [ln(200)])] })]);
+    for (const [w, h] of SIZES_V2) {
+      await size(w, h); await load(); await openCard(LONG);
+      const land = w >= 900;
+      for (const state of ["saved", "saving", "error"]) {
+        if (state === "saving") { await js("window.__t = window.setTimeout; window.setTimeout = (f, ms, ...a) => __t(f, ms === 800 ? 60000 : ms, ...a)"); await click("พื้นหลังกระดาษ", 200); await clickSel(byText(".menu-item", "เส้นบรรทัด"), 200); await js("window.setTimeout = window.__t"); }
+        if (state === "error") { await failWrites(); await click("พื้นหลังกระดาษ", 200); await clickSel(byText(".menu-item", "เปล่า"), 1300); }
+        const m = await js(`(() => { const box = (s) => document.querySelector(s).getBoundingClientRect(), bar = box('.topbar'), t = box('.toolbar'), l = box('.tb-left'), r = box('.tb-right'), pill = box('.save-pill'), title = box('button.nb-title');
+          const over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+          return { h: Math.round(bar.height), mid: Math.round(t.left + t.width / 2 - innerWidth / 2), row: t.top < l.bottom && t.bottom > l.top, over: [['title/tools', over(title, t)], ['status/tools', over(pill, t)], ['title/buttons', over(title, r)], ['status/buttons', over(pill, r)], ['tools/buttons', over(t, r)]].filter((x) => x[1]).map((x) => x[0]), title: Math.round(title.width), clip: document.querySelector('.toolbar').scrollWidth - document.querySelector('.toolbar').clientWidth, pill: Math.round(pill.width) }; })()`);
+        const bad = await reachable(".topbar button");
+        const layout = land ? m.h <= 64 && m.row && Math.abs(m.mid) <= 2 : !m.row && m.h <= 112;
+        check(`${land && w < 1100 ? "BUG-23 " : ""}${w}x${h} ${state}: ${land ? "one row <=64, tools centred" : "slim bar + tool strip"}, nothing overlaps, all reachable`, layout && !m.over.length && !bad.length && m.clip <= 0,
+          `h=${m.h} centre offset=${m.mid} overlap=[${m.over}] unreachable=[${bad.join("; ")}] clipped=${m.clip} title=${m.title}px status=${m.pill}px`);
+        if (state === "error" && (w === 900 || w === 1180 || w === 820)) await shot(`qa-pr6-editor-error-${w}.png`);
+        if (state === "error") { await healWrites(); await clickSel(q(".save-pill.error"), 400); }
+      }
+      await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("landscape widths, short title", async () => {
+    await openApp(); const covered = {};
+    for (let w = 900; w <= 1100; w += 20) {
+      await size(w, 700); await load(); await openCard("สมุด QA");
+      const bad = await reachable(".topbar button");
+      if (bad.length) covered[w] = bad.map((b) => b.replace(" hidden/covered", ""));
+      if (w === 900) await shot("qa-pr6-editor-900-short.png");
+      await back();
+    }
+    check("BUG-23 short title, saved, widths 900-1100: every top bar button tappable", !Object.keys(covered).length, JSON.stringify(covered));
+    await size(1180, 820);
+  }, wipe);
+
+  await section("popovers in every orientation", async () => {
+    await seed(SUBJ, [mkNb(NB, "สมุด QA", "s1", { pages: [pg("grid", [])] })]);
+    for (const [w, h] of [[1180, 820], [900, 700], [820, 1180], [744, 1133]]) {
+      await size(w, h); await load(); await openCard("สมุด QA");
+      for (const [what, open, items] of [
+        ["size chip popover (pen)", () => clickSel(q(".size-chip"), 300), ".popover button"],
+        ["tap pen again popover", () => click("ปากกา", 300), ".popover button"],
+        ["highlighter popover", async () => { await click("ไฮไลต์", 200); await click("ไฮไลต์", 300); }, ".popover button"],
+        ["eraser popover", async () => { await click("ยางลบ", 200); await click("ยางลบ", 300); }, ".popover button"],
+        ["paper menu", () => click("พื้นหลังกระดาษ", 300), ".popover .menu-item"],
+        ["more menu", () => click("เมนูเพิ่มเติม", 300), ".popover .menu-item"]]) {
+        await open();
+        const n = await js(`document.querySelectorAll('${items}').length`), bad = await reachable(items);
+        check(`${w < 900 ? "BUG-22 " : ""}${w}x${h}: ${what} visible and tappable`, n > 0 && !bad.length, `${n} items, unreachable=[${bad.join("; ")}]`);
+        if (w === 820 && what.startsWith("size chip")) await shot("qa-pr6-portrait-size-popover.png");
+        await clickSel(q(".nb-title"), 200); await escape();
+      }
+      await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("AC-EDT-08 nib icons and active pill", async () => {
+    await openApp(); await openCard("สมุด QA");
+    const tip = (l) => js(`getComputedStyle(${label(l)}.querySelector('path[style]')).fill`);
+    const token = (n) => js(`(() => { const d = document.createElement('i'); d.style.color = 'var(${n})'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c; })()`);
+    for (const [c, t] of [["น้ำเงิน", "--ink-blue"], ["แดง", "--ink-red"], ["ดำ", "--ink-primary"]]) { await click(`สี${c}`); check(`pen tip shows ${c}`, (await tip("ปากกา")) === (await token(t)), `${await tip("ปากกา")}`); }
+    await click("สีแดง"); await click("ไฮไลต์");
+    for (const [c, t] of [["เขียว", "--hl-green"], ["ชมพู", "--hl-pink"]]) { await click(`สี${c}`); check(`highlighter tip shows ${c}, pen tip keeps its colour`, (await tip("ไฮไลต์")) === (await token(t)) && (await tip("ปากกา")) === (await token("--ink-red"))); }
+    const pill = await js(`(() => { const on = getComputedStyle(${label("ไฮไลต์")}), off = getComputedStyle(${label("ปากกา")}); return { shadow: on.boxShadow, radius: parseFloat(on.borderTopLeftRadius), bg: on.backgroundColor, offBg: off.backgroundColor, offShadow: off.boxShadow, border: on.borderTopWidth, outline: on.outlineStyle }; })()`);
+    check("active tool: raised round pill, no hard blue frame", pill.shadow !== "none" && !pill.shadow.includes("inset") && pill.radius >= 22 && pill.bg !== pill.offBg && pill.offShadow === "none" && pill.border === "0px", JSON.stringify(pill));
+    const shapes = await js(`["ปากกา", "ไฮไลต์", "ยางลบ"].map((l) => [...document.querySelector('[aria-label="' + l + '"]').querySelectorAll('path')].map((p) => p.getAttribute('d')).join())`);
+    check("three distinct tool shapes", new Set(shapes).size === 3);
+    await shot("qa-pr6-nib.png");
+  }, wipe);
+
+  await section("AC-EDT-09 bottom capsule", async () => {
+    await openApp();
+    for (const [w, h] of [[1180, 820], [820, 1180], [744, 1133]]) {
+      await size(w, h); await load(); await openCard("สมุด QA");
+      const m = await js(`(() => { const d = ${q(".dock")}.getBoundingClientRect(), s = ${q(".stage")}.getBoundingClientRect(), t = ${q(".pencil-tag")}; return { mid: Math.round(d.left + d.width / 2 - innerWidth / 2), gap: Math.round(d.top - s.bottom), bottom: Math.round(innerHeight - d.bottom), pencil: getComputedStyle(t).display !== "none", text: ${q(".dock")}.textContent.replace(/\\s+/g, " "), all: ["รีเซ็ตซูม", "หน้าก่อนหน้า", "หน้าถัดไป", "เพิ่มหน้าใหม่"].every((l) => ${q(".dock")}.querySelector('[aria-label="' + l + '"]')), docks: document.querySelectorAll('.dock').length }; })()`);
+      const bad = await reachable(".dock button");
+      check(`${w}x${h}: one centred capsule below the stage`, m.docks === 1 && m.all && Math.abs(m.mid) <= 2 && m.gap >= 0 && m.bottom >= 0 && !bad.length && m.pencil === (w >= 900), `offset=${m.mid} gap=${m.gap} pencil=${m.pencil} "${m.text}" ${bad.join("; ")}`);
+      await touch("touchStart", [[w / 2 - 60, 400, 1], [w / 2 + 60, 400, 2]]); await touch("touchMove", [[w / 2 - 120, 400, 1], [w / 2 + 120, 400, 2]]); await touch("touchEnd", []); await sleep(200);
+      const z = await zoom(); await click("รีเซ็ตซูม");
+      check(`${w}x${h}: 100% button resets zoom`, z !== "100%" && (await zoom()) === "100%", `${z} -> ${await zoom()}`);
+      await shot(`qa-pr6-editor-${w}.png`);
+      await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("AC-SAV-03 quiet saved indicator", async () => {
+    await openApp(); await openCard("สมุด QA");
+    const m = await js(`(() => { const p = ${q(".save-pill")}, s = getComputedStyle(p), r = p.querySelector('svg').getBoundingClientRect(), t = ${q(".nb-title")}.getBoundingClientRect(); return { label: p.getAttribute('aria-label'), text: p.textContent, w: Math.round(r.width), bg: s.backgroundColor, near: Math.round(p.getBoundingClientRect().left - t.right), color: s.color }; })()`);
+    check("saved: only a 15px green tick beside the title", m.label === "บันทึกแล้ว" && m.text === "" && m.w === 15 && m.bg === "rgba(0, 0, 0, 0)" && m.near >= 0 && m.near <= 12 && m.color === rgb("#16a34a"), JSON.stringify(m));
+    await failWrites(); await pen(line(100, 200, 400, 200)); await sleep(1200);
+    check("failure: red retry button, >=44", (await pill()) === "บันทึกไม่สำเร็จ · ลองใหม่" && !(await reachable(".save-pill.error")).length, await pill());
+    await healWrites(); await clickSel(q(".save-pill.error"), 400);
+    check("retry returns to the quiet tick", (await pill()) === "บันทึกแล้ว" && (await saved()).pages[0].strokes.length >= 1);
+  }, wipe);
+
+  await section("AC-THM-02 colour tokens", async () => {
+    await openApp(); await size(1180, 820);
+    const lib = async () => ({ app: await css(".library", "backgroundColor"), cta: await css(".cta-btn", "backgroundColor"), accent: await js("getComputedStyle(document.documentElement).getPropertyValue('--color-accent').trim()") });
+    const L = await lib();
+    check("light: app #f7f8fa, accent #3b5bdb, CTA #14151a", L.app === rgb("#f7f8fa") && L.accent === "#3b5bdb" && L.cta === rgb("#14151a"), JSON.stringify(L));
+    await clickSel(q(".side-foot button"), 500); const D = await lib();
+    check("dark: app #0f1116, accent #748ffc, CTA #f1f3f7", D.app === rgb("#0f1116") && D.accent === "#748ffc" && D.cta === rgb("#f1f3f7"), JSON.stringify(D));
+    await shot("qa-pr6-library-dark.png");
+    await openCard("สมุด QA"); await background("เปล่า"); await sleep(300);
+    const p = await pixel(700, 600);
+    check("dark paper #171a21", p.slice(0, 3).join() === "23,26,33", p.join());
+    await shot("qa-pr6-editor-dark.png");
   }, wipe);
 
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));
