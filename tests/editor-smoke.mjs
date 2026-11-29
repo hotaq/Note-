@@ -266,6 +266,12 @@ try {
     return c.length === 2 && c.every((e) => /หน้า \\d+\\/\\d+/.test(e.querySelector(".page-tag").textContent)); })()`));
   check("AC-LIB-06 borderless cards with page badge; sidebar shows pages on device", await evaluate(`(() => !document.querySelector(".spine") &&
     [...document.querySelectorAll(".card .count-tag")].length === 3 && /บันทึกบนเครื่อง · \\d+ หน้า/.test(document.querySelector(".side-foot").textContent))()`));
+  // BUG-24: subject names on library cards are never squeezed (own line, full text for normal names)
+  const subjFits = () => evaluate(`[...document.querySelectorAll(".card .meta .subj")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.clientWidth > 40)`);
+  check("BUG-24 1180px: card subject names fully visible", await subjFits());
+  await size(900, 700);
+  check("BUG-24 900px: card subject names fully visible", await subjFits());
+  await size(1180, 820);
   check("card shows pages + edited time", /2 หน้า.*แก้ไข/.test(await evaluate("[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Week 05')).textContent")));
   await clickText(".side-item", "Discrete Math");
   check("empty state for subject without notebooks", (await evaluate("document.querySelector('.empty').textContent")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"));
@@ -417,6 +423,21 @@ try {
   await clickText("dialog button", "แชร์");
   check("NotAllowedError is shown, app keeps working", (await evaluate("document.querySelector('dialog .error')?.textContent ?? ''")).includes("แชร์ไม่สำเร็จ") && (await shareBtn()));
   await clickText("dialog .secondary-btn", "ปิด");
+  // BUG-25: the title clamp sits on an inner span (WebKit ignores -webkit-line-clamp on <button>)
+  await openNb("Week 05");
+  check("BUG-25 title ellipsis on inner span", await evaluate(`(() => { const sp = document.querySelector("button.nb-title > span");
+    return !!sp && getComputedStyle(sp).webkitLineClamp === "1" && getComputedStyle(sp.parentElement).webkitLineClamp !== "1"; })()`));
+  // BUG-26: Split View widths, save error: the retry button is not covered
+  await evaluate(`IDBObjectStore.prototype.put = function () { throw new DOMException("disk full (test)", "QuotaExceededError"); }`);
+  await pen(range(20, (t) => [200 + t * 200, 300, 0.5]), await geo());
+  await sleep(1200);
+  for (const [w, h] of [[440, 800], [375, 700]]) {
+    await size(w, h);
+    const r = await evaluate(`(() => { const b = document.querySelector(".save-pill.error"); if (!b) return "no error button";
+      const x = b.getBoundingClientRect(), hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+      return x.width >= 44 && x.left >= 0 && x.right <= innerWidth && hit && b.contains(hit) ? "" : "covered or off-screen"; })()`);
+    check(`BUG-26 ${w}px: retry button not covered`, r === "", r);
+  }
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);

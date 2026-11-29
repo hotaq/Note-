@@ -529,7 +529,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       <header className="topbar">
         <div className="tb-left">
           <button className="icon-btn" onClick={goLibrary} aria-label="กลับไปไลบรารี"><Icon name="back" /></button>
-          <button className="ghost-btn nb-title" onClick={onRename} aria-label={`แก้ไขชื่อสมุด ${nb.title}`}>{nb.title}</button>
+          <button className="ghost-btn nb-title" onClick={onRename} aria-label={`แก้ไขชื่อสมุด ${nb.title}`}><span>{nb.title}</span></button>
           {save.state === "saved" ? (
             // quiet ambient indicator: a small tick; text/buttons only while saving or on error
             <span className="save-pill saved" role="status" aria-label="บันทึกแล้ว" title="บันทึกแล้ว"><Icon name="check" /></span>

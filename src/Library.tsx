@@ -59,7 +59,7 @@ export default function Library(p: Props) {
   const brand = <div className="brand"><span className="logo"><Icon name="pencil" /></span>CEDT Notes</div>;
   const meta = (n: Notebook) => {
     const s = subjectOf(n);
-    return <p className="meta"><span className="subj">{dot(s.color)}{s.name}</span><span>· แก้ไข {ago(n.updatedAt)}</span></p>;
+    return <p className="meta"><span className="subj">{dot(s.color)}{s.name}</span><span className="time"><span className="mid-dot">· </span>แก้ไข {ago(n.updatedAt)}</span></p>;
   };
 
   return (
