@@ -506,8 +506,9 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const hh = h();
   const n = nb.pages.length;
   const sizeTool = pop?.startsWith("size:") ? (pop.slice(5) as Tool) : tool;
-  const sizePop = (
-    <div className="popover" data-pop role="menu" aria-label={`ขนาด${TOOL_LABEL[sizeTool]}`}>
+  // cls "right": the size chip sits at the strip's right end in portrait, so its popover opens leftwards
+  const sizePop = (cls = "") => (
+    <div className={`popover ${cls}`} data-pop role="menu" aria-label={`ขนาด${TOOL_LABEL[sizeTool]}`}>
       {ink.SIZES[sizeTool].map((s) => (
         <button key={s} className="icon-btn" aria-pressed={sizes[sizeTool] === s} aria-label={`${s}px`}
           onClick={() => { setSizes({ ...sizes, [sizeTool]: s }); setPop(null); }}>
@@ -549,22 +550,27 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
               <button className="nib-btn" aria-pressed={tool === t} aria-label={TOOL_LABEL[t]} onClick={() => pickTool(t)}>
                 <Nib tool={t} color={t === "eraser" ? "" : inkOf(t)} />
               </button>
-              {pop === `size:${t}` && sizePop}
+              {pop === `size:${t}` && sizePop()}
             </span>
           ))}
           {tool !== "eraser" && <span className="sep" />}
-          {tool !== "eraser" && swatches.map((c) => (
-            <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
-              onClick={() => setColors({ ...colors, [tool]: c })}>
-              <i style={{ background: `var(${tool === "hl" ? "--hl" : "--ink"}-${c})` }} />
-            </button>
-          ))}
+          {tool !== "eraser" && (
+            // the only scrolling part of the capsule (narrow screens): popovers live outside it, so nothing is clipped
+            <div className="swatches">
+              {swatches.map((c) => (
+                <button key={c} className="swatch" aria-pressed={colors[tool] === c} aria-label={`สี${COLOR_LABEL[c]}`}
+                  onClick={() => setColors({ ...colors, [tool]: c })}>
+                  <i style={{ background: `var(${tool === "hl" ? "--hl" : "--ink"}-${c})` }} />
+                </button>
+              ))}
+            </div>
+          )}
           <span className="sep" />
           {anchor("size",
             <button className="size-chip" aria-label={`ขนาด ${sizes[tool]}px`} onClick={() => setPop(pop === "size" ? null : "size")}>
               <span className={`size-dot ${tool}`} style={{ background: tool === "eraser" ? undefined : inkOf(tool) }} />{sizes[tool]}
             </button>,
-            sizePop,
+            sizePop("right"),
           )}
         </div>
 

@@ -323,6 +323,30 @@ try {
   await shot("editor-portrait.png");
   check("AC-EDT-07 portrait: slim bar + tool strip on top", await evaluate(`(() => { const l = document.querySelector(".tb-left").getBoundingClientRect(), t = document.querySelector(".toolbar").getBoundingClientRect();
     return t.top >= l.bottom - 1 && t.bottom < window.innerHeight / 3; })()`));
+
+  // BUG-22: portrait size popover must be visible and tappable (it was clipped by a scrolling toolbar)
+  const popoverVisible = () => evaluate(`(() => { const p = document.querySelector(".toolbar .popover"); if (!p) return false;
+    const r = p.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return r.width > 0 && r.left >= 0 && r.right <= innerWidth && !!hit && p.contains(hit); })()`);
+  await evaluate("document.querySelector('.size-chip').click()"); await sleep(200);
+  check("BUG-22 portrait size popover (chip) visible", await popoverVisible());
+  await evaluate("document.querySelector('.size-chip').click()");
+  await click("ปากกา"); await sleep(200);
+  check("BUG-22 portrait size popover (tap pen again) visible", await popoverVisible());
+  await click("ปากกา");
+  // BUG-23: at 900 / 1024 landscape no top-bar button is covered (incl. save-error state)
+  const covered = () => evaluate(`(() => { const row = document.querySelector(".swatches")?.getBoundingClientRect();
+    return [...document.querySelectorAll(".topbar button")].filter((b) => !b.closest(".popover") && !b.disabled &&
+      !(b.closest(".swatches") && (b.getBoundingClientRect().left < row.left - 1 || b.getBoundingClientRect().right > row.right + 1)))
+    .filter((b) => { const r = b.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return r.width < 44 || r.left < 0 || r.right > innerWidth || !(hit && b.contains(hit)); })
+    .map((b) => b.getAttribute("aria-label") || b.textContent.trim()).join(", "); })()`);
+  for (const w of [900, 1024]) {
+    await size(w, 720);
+    const c = await covered();
+    check(`BUG-23 ${w}px: no covered top-bar button`, c === "", c);
+  }
+  await size(820, 1180);
   await click("เมนูเพิ่มเติม");
   await sleep(200);
   await shot("editor-portrait-menu.png");
@@ -379,8 +403,9 @@ try {
   check("share button hidden before export", !(await shareBtn()));
   await typeInto("dialog input", "share-test.pdf");
   await clickText("dialog .primary-btn", "ส่งออก PDF");
-  await waitPdf("share-test.pdf");
-  await sleep(300);
+  // wait for the success message, not the file: headless Chrome sometimes blocks a 3rd automatic download
+  // from the same page (downloads themselves are already checked above)
+  for (let i = 0; i < 50 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")).includes("สำเร็จ"); i++) await sleep(200);
   check("share button shown after export", await shareBtn());
   await shot("pdf-share-button.png");
   await clickText("dialog button", "แชร์");
