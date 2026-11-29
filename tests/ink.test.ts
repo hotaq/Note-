@@ -1,6 +1,6 @@
 // Run: npm test  (Node 24 runs TypeScript directly)
 import assert from "node:assert/strict";
-import { addPoint, checkSubjects, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
+import { addPoint, autoTitle, checkSubjects, parseBg, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
 
 // AC-EDT-01: pressure changes width clearly
 assert.ok(penWidth(4, 0.9) > penWidth(4, 0.2) * 1.8);
@@ -63,5 +63,23 @@ assert.ok(validName("x".repeat(60), 60) && !validName("x".repeat(61), 60));
 assert.ok(validName("x".repeat(59) + "😀", 60)); // an emoji counts as one character
 assert.deepEqual(checkSubjects([{ id: "s1", name: "Math II", color: "blue" }, { id: "s2", name: " ", color: "blue" }, { id: "s3", name: "X", color: "neon" }, null]).map((s) => s.id), ["s1"]);
 assert.deepEqual(checkSubjects("junk"), []);
+
+// AC-QCR-02: auto title per subject/date, (2), (3) when taken; AC-QCR-03: lastBg validation
+const d = new Date(2026, 10, 29);
+const day = new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(d);
+assert.equal(autoTitle("Math II", [], d), `Math II · ${day}`);
+assert.equal(autoTitle(null, [], d), `โน้ต · ${day}`);
+assert.equal(autoTitle("Math II", [`Math II · ${day}`], d), `Math II · ${day} (2)`);
+assert.equal(autoTitle("Math II", [`Math II · ${day}`, `Math II · ${day} (2)`], d), `Math II · ${day} (3)`);
+assert.ok(validName(autoTitle("x".repeat(40), [], d), 60));
+// BUG-30: long emoji subject names are shortened by whole graphemes; the date always stays; no broken characters
+for (const subj of ["a" + "😀".repeat(30), "😀".repeat(40), "👨‍👩‍👧‍👦".repeat(12), "ก".repeat(40)]) {
+  const t = autoTitle(subj, [], d);
+  assert.ok(t.endsWith(` · ${day}`), t);
+  assert.ok(!/[\uD800-\uDFFF]/u.test(t.replace(/[\u{10000}-\u{10FFFF}]/gu, "")), `lone surrogate in ${t}`);
+  assert.ok(validName(autoTitle(subj, [t, ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => `${t} (${n})`)], d), 60));
+  assert.ok(subj.startsWith(t.slice(0, -` · ${day}`.length)), t); // prefix of the subject, cut between graphemes
+}
+assert.deepEqual(["grid", "ruled", "blank", "grid", "grid"], ["grid", "ruled", "blank", "neon", null].map((v) => parseBg(v)));
 
 console.log("ink tests passed");

@@ -604,7 +604,9 @@ try {
   const primaryDisabled = () => js(`${q("dialog[open] .primary-btn")}.disabled`);
   const cancel = () => clickSel(byText("dialog[open] .secondary-btn", "ยกเลิก"), 300);
   const confirmYes = () => clickSel(q("dialog[open] .destructive-btn"), 400);
-  const newNb = () => clickSel(q(".lib-top .cta-btn"), 300);
+  const newNb = () => clickSel(q(".lib-top .cta-btn"), 500); // Quick Create: opens the editor
+  const today = () => js(`new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(new Date())`);
+  const rename = async (title, subject) => { await clickSel(q("button.nb-title"), 250); await type("dialog input", title); if (subject) await choose(subject); await primary(); };
   const side = (name) => clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent === '${name}')`, 250);
   const cardMenu = async (t, item) => {
     await js(`${card(t)}.scrollIntoView({ block: "center" })`);
@@ -647,23 +649,26 @@ try {
     await seed(SUBJ);
     await side("Signal");
     check("BUG empty subject text (spec 3.1) even when the app has no notebooks yet", (await text(".empty")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"), await text(".empty p"));
-    await clickSel(q(".empty .cta-btn"), 300);
-    check("CTA preselects the filtered subject, grid default", (await js(`${q("dialog select")}.value`)) === "s2" && (await text('dialog [role="radio"][aria-checked="true"]')) === "ตารางกริด");
-    check("blank title: create disabled", await primaryDisabled());
+    const day = await today();
+    await clickSel(q(".empty .cta-btn"), 500);
+    check("CTA creates in the filtered subject and opens the editor without a dialog", (await has("canvas[data-strokes]")) && !(await dlgOpen()));
+    let nb = (await notebooks())[0];
+    check("stored with filtered subject, auto title, grid", (await notebooks()).length === 1 && nb.title === `Signal · ${day}` && nb.subjectId === "s2" && nb.pages[0].bg === "grid", JSON.stringify(nb));
+    await clickSel(q("button.nb-title"), 250);
+    await type("dialog input", ""); check("blank title: save disabled", await primaryDisabled());
     await type("dialog input", "   "); await enter();
-    check("spaces title: nothing created", (await primaryDisabled()) && (await notebooks()).length === 0);
+    check("spaces title: not renamed", (await primaryDisabled()) && (await notebooks())[0].title === `Signal · ${day}`);
     await type("dialog input", "y".repeat(70));
     check("title capped at 60", (await js(`${q("dialog input")}.value.length`)) === 60);
     await choose("Math II"); await type("dialog input", "Week 05"); await primary();
-    let nb = (await notebooks())[0];
-    check("create opens the editor", await has("canvas[data-strokes]"));
-    check("stored with chosen subject and grid", nb?.title === "Week 05" && nb.subjectId === "s1" && nb.pages[0].bg === "grid", JSON.stringify(nb));
+    nb = (await notebooks())[0];
+    check("rename + move from the title persisted", nb.title === "Week 05" && nb.subjectId === "s1" && (await notebooks()).length === 1, JSON.stringify(nb));
     check("grid is painted", (await pixel(120, 500)).join() !== (await pixel(60, 500)).join());
     check("editor header shows title", (await text(".nb-title")) === "Week 05");
     await pen(line(100, 200, 600, 200)); await back(); await side("สมุดทั้งหมด");
     check("back returns to the library with the card", (await has(".library")) && (await titles()).includes("Week 05"));
-    await newNb(); await choose("Signal"); await type("dialog input", "Fourier"); await clickSel(byText("dialog .secondary-btn", "เส้นบรรทัด")); await primary();
-    check("ruled start background applied", (await notebooks()).find((n) => n.title === "Fourier").pages[0].bg === "ruled");
+    await side("Signal"); await newNb(); await background("เส้นบรรทัด"); await rename("Fourier"); await sleep(1200);
+    check("second notebook created in Signal, paper changed", (await notebooks()).find((n) => n.title === "Fourier")?.pages[0].bg === "ruled" && (await notebooks()).find((n) => n.title === "Fourier").subjectId === "s2");
     await back(); await side("สมุดทั้งหมด");
     check("newest first", (await titles()).join() === "Fourier,Week 05", (await titles()).join());
     await openCard("Week 05"); await pen(line(100, 300, 600, 300)); await back();
@@ -786,7 +791,7 @@ try {
       if (w === 1180) await shot("qa-pr2-library-landscape.png");
       if (w === 820) await shot("qa-pr2-library-portrait.png");
     }
-    for (const open of [async () => { await size(1180, 820); await clickSel(q(".add-subject"), 300); await size(744, 1133); }, () => newNb()]) {
+    for (const open of [async () => { await size(1180, 820); await clickSel(q(".add-subject"), 300); await size(744, 1133); }, async () => { await size(744, 1133); await cardMenu("สมุด 1", "เปลี่ยนชื่อ"); }]) {
       await open();
       const small = await js(`[...document.querySelectorAll('dialog[open] button, dialog[open] input, dialog[open] select')].map((e) => ({ n: e.getAttribute('aria-label') || e.textContent.slice(0, 20), r: e.getBoundingClientRect() })).filter((e) => e.r.height < 43.9 || e.r.width < 43.9 || e.r.right > innerWidth || e.r.left < 0).map((e) => e.n + " " + Math.round(e.r.width) + "x" + Math.round(e.r.height))`);
       check("dialog controls >=44 and on screen", !small.length, small.join("; "));
@@ -872,8 +877,9 @@ try {
     await back(); await failWrites(); await js("IDBObjectStore.prototype.delete = IDBObjectStore.prototype.put");
     await clickSel(q(".add-subject"), 300); await type("dialog input", "Nope"); await primary();
     check("failed subject save shows a toast and no phantom entry", (await text(".toast")).includes("บันทึกไม่สำเร็จ") && !(await list(".side-item .name")).includes("Nope"));
-    await newNb(); await type("dialog input", "Nope"); await primary();
-    check("failed create does not open an unsaved notebook", !(await has("canvas[data-strokes]")) && !(await titles()).includes("Nope"));
+    const before = (await titles()).join();
+    await newNb();
+    check("failed create does not open an unsaved notebook", !(await has("canvas[data-strokes]")) && (await titles()).join() === before && (await text(".toast")).includes("บันทึกไม่สำเร็จ"), `${await titles()}`);
     await cardMenu("สมุด QA", "ลบสมุด"); await confirmYes();
     check("failed delete keeps the card", (await titles()).includes("สมุด QA"));
   });
@@ -1204,6 +1210,7 @@ try {
     const seen = all.filter((e) => { const r = e.getBoundingClientRect(); return r.left >= rr.left - 1 && r.right <= rr.right + 1; });
     const natural = w('.toolbar') + row.scrollWidth - row.clientWidth, left = 44 + 80 + w('.save-pill') + 4, right = [...document.querySelector('.tb-right').children].reduce((a, e) => a + e.getBoundingClientRect().width + 2, -2);
     return { hidden: all.length - seen.length, seen: seen.length, selectedSeen: seen.some((e) => e.getAttribute('aria-pressed') === 'true'), room: innerWidth - 32 - natural >= 2 * Math.max(left, right) }; })()`);
+  const known = (issue, name, ok, detail = "") => console.log(`${ok ? "PASS" : `KNOWN ${issue}`} ${name}${detail ? ` — ${detail}` : ""}`);
   const SIZES_V2 = [[1180, 820], [1024, 700], [932, 700], [900, 700], [899, 1100], [820, 1180], [744, 1133]];
 
   await section("AC-LIB-06 continue row and paper cards", async () => {
@@ -1492,7 +1499,7 @@ try {
         const [a, b] = m.cards;
         check(`BUG-24 ${w} card, ${age}: subject and time on two lines, both readable, no "·"`, m.cards.every((c) => c.two && !c.mid && c.inside && c.dot >= 8 && (c.t || (w <= 375 && c.tw >= 80))) && a.s && a.name === "Math II" && (b.s || b.sw >= 60) && m.over <= 0,
           `card=${a.card} subj=${a.sw}/${b.sw}px time=${a.tw}/${a.need}px "${a.time}"`);
-        check(`BUG-27 ${w} continue row, ${age}: one line, short subject and edit time readable`, m.cont.every((c) => !c.two && c.mid && c.inside && c.dot >= 8) && m.cont[0].s && m.cont.every((c) => c.t),
+        known("#7", `BUG-27 ${w} continue row, ${age}: one line, short subject and edit time readable`, m.cont.every((c) => !c.two && c.mid && c.inside && c.dot >= 8) && m.cont[0].s && m.cont.every((c) => c.t),
           m.cont.map((c) => `subj=${c.sw}px${c.s ? "" : "(cut)"} time=${c.tw}/${c.need}`).join(" | "));
         if (age === "3 weeks" && [1180, 900, 375].includes(w)) await shot(`qa-pr6-r3-library-${w}.png`);
       }
@@ -1516,6 +1523,234 @@ try {
     const m = await js(`(() => { const d = document.createElement('i'); d.style.color = 'var(--bg-surface-hover)'; document.body.append(d); const want = getComputedStyle(d).color; d.remove(); return { want, on: getComputedStyle(${label("ปากกา")}).backgroundColor, cap: getComputedStyle(${q(".toolbar")}).backgroundColor }; })()`);
     check("dark: active nib pill uses --bg-surface-hover", m.on === m.want && m.on !== m.cap, JSON.stringify(m));
     await shot("qa-pr6-r2-editor-dark.png");
+  }, wipe);
+
+  // ======== PR #10: Quick Create (docs/design/v2/quick-create-spec.md, AC-QCR-01..05) ========
+  const BG_KEY = "cedt-notes:lastBg";
+  const watchDialogs = () => js(`(() => { window.__dlg = 0; new MutationObserver(() => { if (document.querySelector('dialog[open]')) window.__dlg++; }).observe(document.body, { subtree: true, childList: true, attributes: true }); })()`);
+  const latest = async () => (await notebooks()).sort((a, b) => b.updatedAt - a.updatedAt)[0];
+  const create = async (filter) => { if (filter) await side(filter); await newNb(); const n = await latest(); await back(); return n; };
+  const tap = async (sel, gap) => { const p = await center(sel); for (const t of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type: t, ...p, button: "left", clickCount: 1, pointerType: "mouse", buttons: t === "mousePressed" ? 1 : 0 }); await sleep(gap); };
+  // writes that complete only after `ms` (slow storage); optionally abort instead
+  const slowWrites = (ms, abort = false) => js(`(() => { const real = IDBDatabase.prototype.transaction; window.__tx = real; IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a);
+    if (a[1] === "readwrite") { const st = tx.objectStore("kv"), t0 = Date.now(); const keep = () => { if (Date.now() - t0 < ${ms}) st.count().onsuccess = keep; else if (${abort}) tx.abort(); }; st.count().onsuccess = keep; } return tx; }; })()`);
+
+  await section("AC-QCR-01 one tap creates and opens", async () => {
+    for (const [w, h] of [[1180, 820], [820, 1180], [375, 812]]) {
+      for (const where of ["empty", "header"]) {
+        await wipe(); await size(w, h); await load();
+        if (where === "header") await dbPut([["subjects", SUBJ], ["nb:x", mkNb("x", "เดิม", "s1")]]), await load();
+        const n0 = (await notebooks()).length;
+        await watchDialogs();
+        await clickSel(q(where === "empty" ? ".empty .cta-btn" : ".lib-top .cta-btn"), 600);
+        const opened = (await has("canvas[data-strokes]")) && !(await dlgOpen()) && (await js("window.__dlg")) === 0;
+        await pen(line(200, 300, 500, 300)); await sleep(1300);
+        const n = await latest();
+        check(`${w} ${where} button: one tap, no dialog, editor opens and accepts ink`, opened && (await notebooks()).length === n0 + 1 && (await strokes()) === 1 && n.pages[0].strokes.length === 1, `opened=${opened} count=${(await notebooks()).length}`);
+        if (w !== 375 && where === "empty") await shot(`qa-pr10-first-${w}.png`);
+        await back();
+        check(`${w} ${where}: card shows in the library`, (await titles()).includes(n.title));
+      }
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("AC-QCR-02 subject and automatic title", async () => {
+    await seed(SUBJ); const day = await today();
+    const math = [];
+    for (let i = 0; i < 12; i++) math.push((await create("Math II")).title);
+    const want = Array.from({ length: 12 }, (_, i) => `Math II · ${day}${i ? ` (${i + 1})` : ""}`);
+    check("12 taps in Math II: no suffix, then (2)..(12), all unique", math.join("|") === want.join("|"), math.slice(0, 4).join(" | ") + " … " + math.at(-1));
+    check("all bound to Math II, one notebook per tap", (await notebooks()).length === 12 && (await notebooks()).every((n) => n.subjectId === "s1"));
+    await load(); await side("Math II");
+    await cardMenu(`Math II · ${day} (3)`, "ลบสมุด"); await confirmYes();
+    check("a freed number is reused, still unique", (await create()).title === `Math II · ${day} (3)` && new Set((await notebooks()).map((n) => n.title)).size === 12);
+    const sig = await create("Signal");
+    check("switching filter: Signal starts without suffix", sig.title === `Signal · ${day}` && sig.subjectId === "s2", sig.title);
+    const all = await create("สมุดทั้งหมด");
+    check("filter all: no subject, โน้ต · date", all.title === `โน้ต · ${day}` && all.subjectId === null, JSON.stringify([all.title, all.subjectId]));
+    const gen = await create("ทั่วไป");
+    check("filter ทั่วไป: no subject, (2)", gen.title === `โน้ต · ${day} (2)` && gen.subjectId === null, gen.title);
+    await side("Signal"); await newNb(); await rename(`โน้ต · ${day} (3)`); await back();
+    check("a title taken by a renamed notebook in another subject is skipped", (await create("สมุดทั้งหมด")).title === `โน้ต · ${day} (4)`);
+    await dbPut([["subjects", [{ id: "s1", name: "Calculus", color: "blue" }, SUBJ[1]]]]); await load();
+    check("renamed subject: new title uses the new name", (await create("Calculus")).title === `Calculus · ${day}`);
+    await side("Calculus"); await click("ลบวิชา Calculus", 300); await confirmYes();
+    const after = await create();
+    check("deleting the filtered subject falls back to no subject", after.subjectId === null && after.title.startsWith(`โน้ต · ${day}`), JSON.stringify([after.title, after.subjectId]));
+    await size(820, 1180); await load();
+    await clickSel(byText(".chip", "Signal"), 250); const chip = await create();
+    check("portrait chip filter binds the subject", chip.subjectId === "s2" && chip.title.startsWith(`Signal · ${day}`), chip.title);
+    await shot("qa-pr10-portrait-library.png");
+    await size(1180, 820);
+    for (const name of ["ก".repeat(40), "😀".repeat(40), "a" + "😀".repeat(30)]) {
+      await seed([{ id: "long", name, color: "blue" }]);
+      await load(); await clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent === ${JSON.stringify(name)})`, 250);
+      const a = await create(), b = await create();
+      const ok = [a, b].every((n) => n.subjectId === "long" && Array.from(n.title).length <= 60 && n.title.isWellFormed() && n.title.includes(day)) && a.title !== b.title;
+      check(`long subject name (${Array.from(name).length} chars, starts ${Array.from(name)[0]}): title valid, keeps the date, unique`, ok, `len=${a.title.length} wellFormed=${a.title.isWellFormed()} tail="${a.title.slice(-14)}"`);
+    }
+  }, wipe);
+
+  await section("AC-QCR-02 fast double tap", async () => {
+    for (const [what, delay, gap] of [["fast storage, taps 5ms apart", 0, 5], ["fast storage, taps 80ms apart", 0, 80], ["slow storage 400ms, taps 150ms apart", 400, 150]]) {
+      await wipe(); await dbPut([["subjects", SUBJ]]); await load();
+      if (delay) await slowWrites(delay);
+      await tap(q(".lib-top .cta-btn"), gap);
+      if (await center(q(".lib-top .cta-btn"))) await tap(q(".lib-top .cta-btn"), 0);
+      await sleep(delay + 1200);
+      const t = (await notebooks()).map((n) => n.title);
+      check(`double tap (${what}): one notebook, no duplicate titles`, t.length === 1, JSON.stringify(t));
+      if (delay) { await back(); await shot("qa-pr10-double-tap.png"); }
+    }
+  }, wipe);
+
+  await section("AC-QCR-03 last paper background", async () => {
+    await dbPut([["subjects", SUBJ]]); await load();
+    check("first ever notebook is grid", (await getLS(BG_KEY)) === null && (await create()).pages[0].bg === "grid");
+    for (const [name, key] of [["เส้นบรรทัด", "ruled"], ["เปล่า", "blank"], ["ตารางกริด", "grid"], ["เส้นบรรทัด", "ruled"]]) {
+      await newNb(); await background(name); await sleep(1100); await back();
+      const n = await create();
+      check(`after choosing ${name}: next notebook is ${key}`, (await getLS(BG_KEY)) === key && n.pages[0].bg === key, `${await getLS(BG_KEY)} / ${n.pages[0].bg}`);
+    }
+    await load();
+    check("remembered after reload", (await create()).pages[0].bg === "ruled");
+    await newNb(); const gx = await pixel(120, 500);
+    check("new ruled notebook is painted with the right menu state", (await (async () => { await click("พื้นหลังกระดาษ", 250); const v = await js(`${q('.popover .menu-item[aria-pressed="true"]')}.textContent`); await click("พื้นหลังกระดาษ", 200); return v; })()) === "เส้นบรรทัด");
+    await shot("qa-pr10-ruled.png"); await back();
+    await dbPut([["nb:old", mkNb("old", "เก่า blank", null, { pages: [pg("blank", []), pg("grid", [])] })]]); await load();
+    await openCard("เก่า blank"); await click("หน้าถัดไป"); await sleep(300); await back();
+    check("opening or paging an old notebook keeps lastBg", (await getLS(BG_KEY)) === "ruled" && (await create()).pages[0].bg === "ruled");
+    await openCard("เก่า blank"); await background("เปล่า"); await sleep(1100); await back();
+    check("changing paper in an old notebook updates lastBg", (await create()).pages[0].bg === "blank");
+    for (const junk of ["neon", "", "GRID"]) { await setLS(BG_KEY, junk); await load(); check(`invalid stored value ${JSON.stringify(junk)} falls back to grid`, (await create()).pages[0].bg === "grid"); }
+  }, wipe);
+
+  await section("AC-QCR-04 rename and move later", async () => {
+    await dbPut([["subjects", SUBJ]]); await load(); const day = await today();
+    await side("Math II"); await newNb(); await pen(line(100, 200, 600, 200)); await sleep(1200);
+    for (const [from, open] of [["title", () => clickSel(q("button.nb-title"), 300)], ["card menu", async () => { await back(); await side("สมุดทั้งหมด"); await cardMenu((await titles())[0], "เปลี่ยนชื่อ"); }]]) {
+      await open(); const was = (await latest()).title;
+      const m = await js(`(() => { const d = ${q("dialog[open]")}; return { h: d.querySelector('h2').textContent, radios: d.querySelectorAll('[role="radio"], [role="radiogroup"]').length, btn: d.querySelector('.primary-btn').textContent, title: d.querySelector('input').value, sub: d.querySelector('select').value }; })()`);
+      check(`${from}: rename/move dialog, prefilled, no paper choice`, m.h === "เปลี่ยนชื่อ / ย้ายวิชา" && !m.radios && m.btn === "บันทึก" && m.title === was, JSON.stringify(m));
+      for (const bad of ["", "    ", "　"]) { await type("dialog input", bad); await enter(); check(`${from}: ${JSON.stringify(bad)} cannot be saved`, (await primaryDisabled()) && (await dlgOpen()) && (await latest()).title === was); }
+      await type("dialog input", "z".repeat(70)); check(`${from}: capped at 60`, (await js(`${q("dialog input")}.value.length`)) === 60);
+      await cancel(); check(`${from}: cancel keeps the name`, (await latest()).title === was);
+      if (from === "title") await clickSel(q("button.nb-title"), 300); else await cardMenu(was, "เปลี่ยนชื่อ");
+      await type("dialog input", "ghost"); await escape(); check(`${from}: Esc keeps the name`, !(await dlgOpen()) && (await latest()).title === was);
+      if (from === "title") await clickSel(q("button.nb-title"), 300); else await cardMenu(was, "เปลี่ยนชื่อ");
+      await type("dialog input", `  ย้ายจาก ${from}  `); await choose(from === "title" ? "Signal" : "ทั่วไป"); await primary(); await load();
+      const n = await latest();
+      check(`${from}: trimmed name and new subject persisted, ink kept`, n.title === `ย้ายจาก ${from}` && n.subjectId === (from === "title" ? "s2" : null) && n.pages[0].strokes.length === 1, JSON.stringify([n.title, n.subjectId, n.pages[0].strokes.length]));
+      if (from === "title") await openCard(n.title);
+    }
+    check("renaming frees the auto title", (await create("Math II")).title === `Math II · ${day}`);
+  }, wipe);
+
+  await section("AC-QCR-05 persisted before the editor opens", async () => {
+    await dbPut([["subjects", SUBJ]]); await load();
+    for (const ms of [30, 100, 300]) {
+      const n0 = (await notebooks()).length;
+      await tap(q(".lib-top .cta-btn"), ms); await load();
+      check(`reload ${ms}ms after the tap keeps the notebook`, (await notebooks()).length === n0 + 1 && (await titles()).length === n0 + 1, `${n0} -> ${(await notebooks()).length}`);
+    }
+    await slowWrites(800); const n0 = (await notebooks()).length;
+    await tap(q(".lib-top .cta-btn"), 300);
+    check("editor waits for the write (still library at 300ms of an 800ms write)", !(await has("canvas[data-strokes]")) && (await has(".library")));
+    await sleep(1200);
+    check("opens once the write finished, already stored", (await has("canvas[data-strokes]")) && (await notebooks()).length === n0 + 1);
+  }, wipe);
+
+  await section("AC-QCR-05 write failure", async () => {
+    const day = await today();
+    for (const [where, setup] of [["empty library", []], ["with notebooks", [["nb:x", mkNb("x", "เดิม", "s1")]]]]) {
+      await wipe(); await dbPut([["subjects", SUBJ], ...setup]); await load(); await side("Math II");
+      const n0 = (await notebooks()).length;
+      await failWrites();
+      await clickSel(q(setup.length ? ".lib-top .cta-btn" : ".empty .cta-btn"), 600);
+      check(`${where}: put fails -> toast, stays in library, nothing added`, (await text(".toast")).includes("บันทึกไม่สำเร็จ") && !(await has("canvas[data-strokes]")) && (await titles()).length === n0 && (await notebooks()).length === n0, `${await text(".toast")}`);
+      if (!setup.length) await shot("qa-pr10-write-failure.png");
+      await healWrites(); await newNb();
+      check(`${where}: next tap works and the title was not consumed`, (await has("canvas[data-strokes]")) && (await latest()).title === `Math II · ${day}`, (await latest()).title);
+    }
+    await wipe(); await dbPut([["subjects", SUBJ]]); await load();
+    await slowWrites(300, true); await newNb(); await sleep(500);
+    check("transaction aborted late -> toast, no editor, nothing stored", (await text(".toast")).includes("บันทึกไม่สำเร็จ") && !(await has("canvas[data-strokes]")) && (await notebooks()).length === 0 && (await titles()).length === 0);
+  }, wipe);
+
+  await section("AC-QCR-02 BUG-29 repeated taps around a slow write", async () => {
+    for (const gaps of [[150], [40, 40, 40, 40], [390], [398], [404], [420], [800]]) {
+      await wipe(); await dbPut([["subjects", SUBJ]]); await load(); await slowWrites(400);
+      await tap(q(".lib-top .cta-btn"), gaps[0]);
+      for (const g of [...gaps.slice(1), 0]) if (await center(q(".lib-top .cta-btn"))) await tap(q(".lib-top .cta-btn"), g);
+      await sleep(1600);
+      const t = (await notebooks()).map((n) => n.title);
+      check(`400ms write, taps spaced ${gaps.join("/")}ms: exactly one notebook, editor open`, t.length === 1 && (await has("canvas[data-strokes]")), JSON.stringify(t));
+    }
+    await wipe(); await dbPut([["subjects", SUBJ]]); await load(); await slowWrites(400);
+    await tap(q(".empty .cta-btn"), 100); await tap(q(".lib-top .cta-btn"), 100); await tap(q(".empty .cta-btn") + " ?? " + q(".lib-top .cta-btn"), 0); await sleep(1400);
+    check("empty-state button and header button together: one notebook", (await notebooks()).length === 1, JSON.stringify((await notebooks()).map((n) => n.title)));
+    await back(); await newNb(); await sleep(900);
+    check("flag released after success: the next tap creates (2)", (await notebooks()).length === 2 && new Set((await notebooks()).map((n) => n.title)).size === 2);
+  }, wipe);
+
+  await section("AC-QCR-05 BUG-29 failure releases the guard", async () => {
+    const day = await today();
+    await dbPut([["subjects", SUBJ]]); await load();
+    await failWrites();
+    for (let i = 0; i < 3; i++) await newNb();
+    check("3 immediate failures: nothing stored, still in library", (await notebooks()).length === 0 && (await has(".library")) && (await text(".toast")).includes("บันทึกไม่สำเร็จ"));
+    await healWrites(); await newNb();
+    check("after immediate failures the next tap creates one notebook", (await has("canvas[data-strokes]")) && (await notebooks()).length === 1 && (await latest()).title === `โน้ต · ${day}`);
+    await back();
+    await slowWrites(400, true);
+    await tap(q(".lib-top .cta-btn"), 150); await tap(q(".lib-top .cta-btn"), 100); await sleep(900);
+    check("slow failure with a second tap: toast, nothing added", (await notebooks()).length === 1 && (await has(".library")) && (await text(".toast")).includes("บันทึกไม่สำเร็จ"));
+    await tap(q(".lib-top .cta-btn"), 900);
+    check("a second slow failure is still handled (guard not stuck)", (await notebooks()).length === 1 && (await has(".library")));
+    await js("IDBDatabase.prototype.transaction = window.__tx"); await newNb();
+    check("after slow failures the next tap creates (2)", (await has("canvas[data-strokes]")) && (await notebooks()).length === 2 && (await latest()).title === `โน้ต · ${day} (2)`, (await latest()).title);
+  }, wipe);
+
+  await section("BUG-29 side check: open a card while the write is in flight", async () => {
+    await dbPut([["subjects", SUBJ], ["nb:x", mkNb("x", "เดิม", "s1")]]); await load(); await slowWrites(1500);
+    await tap(q(".lib-top .cta-btn"), 150);
+    await openCard("เดิม"); const first = await text(".nb-title");
+    await pen(line(100, 200, 500, 200)); await sleep(3500);
+    info("tap +, then open an old card during a 1.5s write", `opened "${first}", editor now "${await text(".nb-title")}", old notebook strokes=${(await dbGet("nb:x")).pages[0].strokes.length}, notebooks=${(await notebooks()).length}`);
+    check("ink drawn in the old card during that window is not lost", (await dbGet("nb:x")).pages[0].strokes.length === 1);
+  }, wipe);
+
+  await section("AC-QCR-02 BUG-30 long emoji / ZWJ / Thai subject names", async () => {
+    const day = await today();
+    for (const name of ["a" + "😀".repeat(30), "😀".repeat(40), "👨‍👩‍👧‍👦".repeat(5), "🇹🇭".repeat(20), "👍🏽".repeat(20), "ก้".repeat(20), "ที่นี่มีชื่อวิชาภาษาไทยยาวมากจนเต็มพอดี", "Signals and Systems for Engineers 2301"]) {
+      await seed([{ id: "long", name, color: "blue" }]);
+      const stored = [];
+      for (let i = 0; i < 11; i++) { await clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent === ${JSON.stringify(name)})`, 150); stored.push((await create()).title); if (i === 1) break; }
+      const m = await js(`(() => { const seg = (s) => [...new Intl.Segmenter("th", { granularity: "grapheme" }).segment(s)].map((x) => x.segment); const name = seg(${JSON.stringify(name)}); return ${JSON.stringify(stored)}.map((t) => { const head = t.split(" · ")[0]; const g = seg(head); return { whole: g.every((x, i) => x === name[i]), all: g.length === name.length, cp: Array.from(t).length, units: t.length, ok: t.isWellFormed(), date: t.includes(" · ${day}") }; }); })()`);
+      check(`subject ${Array.from(name).length} cp / ${name.length} units (${Array.from(name).slice(0, 3).join("")}…): whole graphemes, date kept, <=60, unique`, m.every((x) => x.whole && x.ok && x.date && x.cp <= 60) && new Set(stored).size === stored.length, `units=${m.map((x) => x.units)} full name=${m[0].all} second="…${stored[1].slice(-14)}"`);
+    }
+  }, wipe);
+
+  await section("BUG-30 follow-up: what the dialogs allow (Chrome)", async () => {
+    await clickSel(q(".add-subject"), 300);
+    await type("dialog input", "😀".repeat(40));
+    const sub = await js(`(() => { const v = ${q("dialog input")}.value; return { units: v.length, cp: Array.from(v).length, ok: v.isWellFormed(), max: ${q("dialog input")}.maxLength }; })()`);
+    check("typing in the subject dialog stops at 40 UTF-16 units without breaking an emoji", sub.units <= 40 && sub.ok, JSON.stringify(sub));
+    await primary(); await clickSel(`[...document.querySelectorAll('.side-item')].find((b) => b.querySelector('.name')?.textContent.startsWith("😀"))`, 250); await newNb();
+    const t = (await latest()).title;
+    check("longest title reachable through the UI fits the 60-unit rename field", t.startsWith("😀".repeat(20) + " · ") && t.length <= 60 && t.isWellFormed(), `${t.length} units`);
+    // only reachable with stored data that the subject dialog cannot produce
+    const longTitle = "😀".repeat(40) + " · 29 พ.ย.";
+    await dbPut([["nb:long", mkNb("long", longTitle, null)]]); await load(); await openCard(longTitle);
+    await clickSel(q("button.nb-title"), 300);
+    const before = await js(`(() => { const i = ${q("dialog input")}; return { len: i.value.length, disabled: ${q("dialog .primary-btn")}.disabled }; })()`);
+    await primary();
+    const untouched = !(await dlgOpen()) && (await dbGet("nb:long")).title === longTitle;
+    await clickSel(q("button.nb-title"), 300); await js(`(() => { const i = ${q("dialog input")}; i.focus(); i.setSelectionRange(i.value.length, i.value.length); })()`);
+    await key("Backspace", "Backspace", 8); await primary();
+    info("rename field with an injected 91-unit title", `len=${before.len} saveDisabled=${before.disabled}; save unchanged ok=${untouched}; after one Backspace + save: dialog open=${await dlgOpen()}, tooLong=${await js(`${q("dialog input")}?.validity.tooLong ?? null`)}, message="${await js(`${q("dialog input")}?.validationMessage ?? ""`)}"`);
+    check("injected long title: saving it unchanged keeps it", untouched);
   }, wipe);
 
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));

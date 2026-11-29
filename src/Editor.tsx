@@ -581,7 +581,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
             <div className="popover menu right" data-pop role="menu">
               {(Object.keys(BG_LABEL) as Bg[]).map((b) => (
                 <button key={b} className="menu-item" aria-pressed={page.bg === b}
-                  onClick={() => { page.bg = b; setPop(null); changed(); }}>{BG_LABEL[b]}</button>
+                  onClick={() => { page.bg = b; localStorage.setItem(ink.LAST_BG_KEY, b); setPop(null); changed(); }}>{BG_LABEL[b]}</button>
               ))}
             </div>,
           )}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as ink from "./ink";
-import type { Bg, Notebook, Page, Subject } from "./ink";
+import type { Notebook, Page, Subject } from "./ink";
 import { invoke } from "@tauri-apps/api/core";
 import * as db from "./db";
 import { jpegPdf, pdfFileName } from "./pdf";
@@ -12,7 +12,6 @@ const THEME_KEY = "cedt-notes:theme";
 export const SUBJECT_COLOR_LABEL: Record<string, string> = {
   blue: "ฟ้า", orange: "ส้ม", pink: "ชมพูจุฬา", green: "เขียว", purple: "ม่วง", slate: "เทา",
 };
-const BG_LABEL: Record<Bg, string> = { blank: "เปล่า", ruled: "เส้นบรรทัด", grid: "ตารางกริด" };
 
 // Native <dialog>: opens on mount, Esc / form method="dialog" close it (Esc is ignored while busy)
 function Dialog({ onClose, busy = false, children }: { onClose: () => void; busy?: boolean; children: ReactNode }) {
@@ -174,18 +173,18 @@ function SubjectDialog({ subject, onSave, onClose }: { subject?: Subject; onSave
   );
 }
 
-type NbForm = { title: string; subjectId: string | null; bg: Bg };
-function NotebookDialog({ nb, subjects, defaultSubject, onSave, onClose }: {
-  nb?: Notebook; subjects: Subject[]; defaultSubject: string | null; onSave: (f: NbForm) => void; onClose: () => void;
+// Rename / move only: new notebooks are created in one tap (Quick Create, no dialog)
+type NbForm = { title: string; subjectId: string | null };
+function NotebookDialog({ nb, subjects, onSave, onClose }: {
+  nb: Notebook; subjects: Subject[]; onSave: (f: NbForm) => void; onClose: () => void;
 }) {
-  const [title, setTitle] = useState(nb?.title ?? "");
-  const [subjectId, setSubjectId] = useState(nb ? (subjects.some((s) => s.id === nb.subjectId) ? nb.subjectId : null) : defaultSubject);
-  const [bg, setBg] = useState<Bg>("grid");
+  const [title, setTitle] = useState(nb.title);
+  const [subjectId, setSubjectId] = useState(subjects.some((s) => s.id === nb.subjectId) ? nb.subjectId : null);
   const ok = ink.validName(title, 60);
   return (
     <Dialog onClose={onClose}>
-      <form method="dialog" onSubmit={(e) => (ok ? onSave({ title: title.trim(), subjectId, bg }) : e.preventDefault())}>
-        <h2>{nb ? "เปลี่ยนชื่อ / ย้ายวิชา" : "สร้างสมุดใหม่"}</h2>
+      <form method="dialog" onSubmit={(e) => (ok ? onSave({ title: title.trim(), subjectId }) : e.preventDefault())}>
+        <h2>เปลี่ยนชื่อ / ย้ายวิชา</h2>
         <label className="field">ชื่อสมุด
           <input autoFocus value={title} maxLength={60} placeholder="เช่น Week 05: Double Integrals" onChange={(e) => setTitle(e.target.value)} />
         </label>
@@ -195,18 +194,9 @@ function NotebookDialog({ nb, subjects, defaultSubject, onSave, onClose }: {
             <option value="">ทั่วไป</option>
           </select>
         </label>
-        {!nb && (
-          <div className="field">พื้นหลังกระดาษเริ่มต้น
-            <div className="choices" role="radiogroup" aria-label="พื้นหลังกระดาษ">
-              {(Object.keys(BG_LABEL) as Bg[]).map((b) => (
-                <button key={b} type="button" className="secondary-btn" role="radio" aria-checked={bg === b} onClick={() => setBg(b)}>{BG_LABEL[b]}</button>
-              ))}
-            </div>
-          </div>
-        )}
         <div className="actions">
           <button type="button" className="secondary-btn" onClick={onClose}>ยกเลิก</button>
-          <button className="primary-btn" disabled={!ok}>{nb ? "บันทึก" : "สร้างสมุด"}</button>
+          <button className="primary-btn" disabled={!ok}>บันทึก</button>
         </div>
       </form>
     </Dialog>
@@ -215,7 +205,7 @@ function NotebookDialog({ nb, subjects, defaultSubject, onSave, onClose }: {
 
 type Modal =
   | { kind: "subject"; subject?: Subject }
-  | { kind: "notebook"; nb?: Notebook }
+  | { kind: "notebook"; nb: Notebook }
   | { kind: "export"; nb: Notebook }
   | { kind: "confirm"; text: string; ok: string; run: () => void };
 
@@ -236,6 +226,7 @@ export default function App() {
   };
   const [modal, setModal] = useState<Modal | null>(null);
   const [toast, setToast] = useState("");
+  const creating = useRef(false); // Quick Create in flight: a second tap must not make a duplicate (BUG-29)
 
   useEffect(() => {
     db.load().then(setData, (e) => setLoadError(String(e)));
@@ -290,14 +281,20 @@ export default function App() {
         ),
     });
   };
-  const saveNotebook = (nb: Notebook | undefined, f: NbForm) => {
-    if (!nb) {
-      const created = ink.newNotebook(crypto.randomUUID(), f.title, f.subjectId, f.bg);
-      return persist([[db.nbKey(created.id), created]], [], () => {
-        notebooks.push(created);
-        setOpenId(created.id);
-      });
-    }
+  // Quick Create (AC-QCR-01..03): filtered subject, auto title, last paper; stored before the editor opens
+  const quickCreate = async () => {
+    if (creating.current) return;
+    creating.current = true;
+    const subject = subjects.find((s) => s.id === filter) ?? null; // "all" / "none" (ทั่วไป) → no subject
+    const title = ink.autoTitle(subject?.name ?? null, notebooks.map((n) => n.title));
+    const created = ink.newNotebook(crypto.randomUUID(), title, subject?.id ?? null, ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)));
+    await persist([[db.nbKey(created.id), created]], [], () => {
+      notebooks.push(created);
+      setOpenId(created.id);
+    });
+    creating.current = false;
+  };
+  const saveNotebook = (nb: Notebook, f: NbForm) => {
     const updated = { ...nb, title: f.title, subjectId: f.subjectId, updatedAt: Date.now() };
     persist([[db.nbKey(nb.id), updated]], [], () => Object.assign(nb, updated)); // same object the editor holds
   };
@@ -326,7 +323,7 @@ export default function App() {
       ) : (
         <Library subjects={subjects} notebooks={notebooks} filter={filter} setFilter={setFilter} theme={theme} toggleTheme={toggleTheme}
           onOpen={setOpenId}
-          onNewNotebook={() => setModal({ kind: "notebook" })}
+          onNewNotebook={quickCreate}
           onEditNotebook={(nb) => setModal({ kind: "notebook", nb })}
           onExportNotebook={(nb) => setModal({ kind: "export", nb })}
           onDeleteNotebook={deleteNotebook}
@@ -339,8 +336,7 @@ export default function App() {
         <SubjectDialog subject={modal.subject} onClose={closeModal} onSave={(name, color) => saveSubject(modal.subject, name, color)} />
       )}
       {modal?.kind === "notebook" && (
-        <NotebookDialog nb={modal.nb} subjects={subjects} onClose={closeModal} onSave={(f) => saveNotebook(modal.nb, f)}
-          defaultSubject={subjects.some((s) => s.id === filter) ? filter : null} />
+        <NotebookDialog nb={modal.nb} subjects={subjects} onClose={closeModal} onSave={(f) => saveNotebook(modal.nb, f)} />
       )}
       {modal?.kind === "export" && (
         <ExportDialog nb={modal.nb} subjectName={subjects.find((s) => s.id === modal.nb.subjectId)?.name ?? "ทั่วไป"}

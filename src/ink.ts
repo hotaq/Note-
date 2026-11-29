@@ -25,6 +25,26 @@ export const newPage = (bg: Bg): Page => ({ bg, strokes: [] });
 export const newNotebook = (id: string, title: string, subjectId: string | null, bg: Bg = "grid"): Notebook =>
   ({ v: 1, id, title, subjectId, updatedAt: Date.now(), current: 0, pages: [newPage(bg)] });
 
+// Quick Create: "<วิชา> · <วัน เดือน>", " (2)", " (3)"... when the title is already in the library
+export function autoTitle(subjectName: string | null, existing: string[], date = new Date()) {
+  const suffix = ` · ${new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(date)}`;
+  // Only the subject part is shortened, by whole graphemes (emoji stay intact), so the date is always kept;
+  // budget in code points (what validName counts) leaves room for " (99)" within 60
+  let name = "", budget = 60 - 5 - Array.from(suffix).length;
+  for (const { segment } of new Intl.Segmenter("th", { granularity: "grapheme" }).segment(subjectName ?? "โน้ต")) {
+    if ((budget -= Array.from(segment).length) < 0) break;
+    name += segment;
+  }
+  const base = name + suffix;
+  const taken = new Set(existing);
+  let title = base;
+  for (let n = 2; taken.has(title); n++) title = `${base} (${n})`;
+  return title;
+}
+// Last paper background chosen in the editor (localStorage value, validated)
+export const LAST_BG_KEY = "cedt-notes:lastBg";
+export const parseBg = (v: string | null): Bg => (BGS.includes(v as Bg) ? (v as Bg) : "grid");
+
 // Names are required, trimmed, 1..max characters (subject 40, notebook 60); counted by code point so an emoji is 1
 export const validName = (s: string, max: number) => {
   const n = Array.from(s.trim()).length;
