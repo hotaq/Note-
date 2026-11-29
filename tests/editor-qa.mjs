@@ -138,6 +138,8 @@ const openTab = async () => {
   if (old) await fetch(`http://127.0.0.1:${PORT}/json/close/${old.id}`);
   await send("Page.enable");
   await send("Runtime.enable");
+  // default: a web view without file sharing (the export dialog closes with a toast); PR #5 sections opt back in
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "navigator.canShare = () => false;" });
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await size(1180, 820);
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
@@ -1113,6 +1115,80 @@ try {
       check(`${w}x${h}: dialog fits, controls >=44`, m.fits && !m.small.length, `fits=${m.fits} ${m.small}`);
       if (w === 744) await shot("qa-pr3-dialog-portrait.png");
       await cancel();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  // ======== PR #5: share button and cancelled Save dialog (refs issue #4) ========
+  const shareOn = () => js(`(() => { window.__can = []; window.__shares = [];
+    navigator.canShare = (d) => (__can.push(d.files.map((f) => f.name + "|" + f.type)), true);
+    navigator.share = (d) => { const f = d.files[0]; __shares.push({ name: f.name, type: f.type, size: f.size, active: navigator.userActivation.isActive, file: f }); return window.__reject ? Promise.reject(new DOMException("test", window.__reject)) : Promise.resolve(); }; })()`);
+  const shareBtn = byText("dialog button", "แชร์");
+  const has_ = (sel) => js(`!!(${sel})`);
+  const actions = () => list("dialog .actions button");
+  const pagesOfShared = () => js(`__shares.at(-1).file.text().then((t) => ({ head: t.slice(0, 5), count: Number(t.match(/\\/Count (\\d+)/)[1]) }))`);
+
+  await section("share button", async () => {
+    await openApp(); await shareOn(); await cardMenu("สมุด QA", "ส่งออก PDF");
+    check("no share button before export", !(await has_(shareBtn)));
+    await submit(); await sleep(900);
+    check("after export: dialog stays with success message, share, close and export-again", (await dlgOpen()) && (await text("dialog .done")).includes("ส่งออก PDF สำเร็จ") && (await actions()).join() === "ปิด,แชร์,ส่งออกอีกครั้ง", `${await actions()}`);
+    check("canShare asked about the PDF file", (await js("JSON.stringify(__can.at(-1))")) === JSON.stringify(["Math_II_สมุด_QA.pdf|application/pdf"]));
+    await shot("qa-pr5-share-button.png");
+    await clickSel(shareBtn, 300);
+    const s = await js("(({ file, ...r }) => r)(__shares[0] ?? {})"), pdf = await pagesOfShared();
+    check("share() gets the 3-page PDF inside the tap's user activation", s.name === "Math_II_สมุด_QA.pdf" && s.type === "application/pdf" && s.active && pdf.head === "%PDF-" && pdf.count === 3, JSON.stringify({ ...s, ...pdf }));
+    check("successful share keeps dialog without error", (await dlgOpen()) && !(await has("dialog .error")));
+    await js("window.__reject = 'AbortError'"); await clickSel(shareBtn, 300);
+    check("AbortError shows nothing", !(await has("dialog .error")) && !(await has(".toast")) && (await dlgOpen()));
+    await js("window.__reject = 'NotAllowedError'"); await clickSel(shareBtn, 300);
+    check("NotAllowedError shows แชร์ไม่สำเร็จ, button still usable", (await text("dialog .error")).includes("แชร์ไม่สำเร็จ") && (await has_(shareBtn)), await text("dialog .error"));
+    await shot("qa-pr5-share-error.png");
+    await js("window.__reject = null"); await clickSel(shareBtn, 300);
+    check("BUG? old share error is cleared after a later successful share", !(await has("dialog .error")), await text("dialog .error"));
+    await scope("เฉพาะหน้าปัจจุบัน"); await type("dialog input", "ใหม่");
+    if (await has_(shareBtn)) { await clickSel(shareBtn, 300); const n = await js("__shares.at(-1).name"), c = (await pagesOfShared()).count;
+      check("BUG? share never sends a PDF that differs from the options on screen", n === "ใหม่.pdf" && c === 1, `screen: current page, ใหม่.pdf; shared: ${n}, ${c} pages`); }
+    else check("BUG? share never sends a PDF that differs from the options on screen", true, "button hidden after change");
+    await clickSel(byText("dialog button", "ส่งออกอีกครั้ง"), 900); await clickSel(shareBtn, 300);
+    check("export again then share sends the new file", (await js("__shares.at(-1).name")) === "ใหม่.pdf" && (await pagesOfShared()).count === 1);
+    await escape(); check("Esc closes the finished dialog", !(await dlgOpen()));
+    await cardMenu("สมุด QA", "ส่งออก PDF");
+    check("a reopened dialog starts without share button or message", !(await has_(shareBtn)) && !(await has("dialog .done")));
+    await submit(); await sleep(900); await clickSel(byText("dialog .secondary-btn", "ปิด"), 300); check("ปิด closes", !(await dlgOpen()));
+  }, wipe);
+
+  await section("no file sharing", async () => {
+    await openApp();
+    for (const [label, stub] of [["canShare false", "navigator.canShare = () => false"], ["no canShare", "navigator.canShare = undefined"]]) {
+      await js(stub); await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit(); await exported();
+      check(`${label}: dialog closes with toast, no share`, !(await dlgOpen()) && (await text(".toast")).includes("ส่งออก PDF สำเร็จ"));
+    }
+  }, wipe);
+
+  await section("cancelled Save dialog (simulated)", async () => {
+    await openApp();
+    await js(`window.__TAURI_INTERNALS__ = { invoke: () => new Promise((r) => (window.__answer = r)) }`);
+    await cardMenu("สมุด QA", "ส่งออก PDF"); await submit(); await sleep(900);
+    await escape(); await escape();
+    check("while the Save panel is open: dialog stays, controls disabled", (await dlgOpen()) && (await js("[...document.querySelectorAll('dialog button, dialog input')].every((e) => e.disabled)")));
+    await js("__answer(null)"); await sleep(400);
+    check("cancel, no sharing: message stays, no toast, no share button", (await text("dialog .done")) === "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์" && !(await has(".toast")) && !(await has_(shareBtn)) && !(await primaryDisabled()), await text("dialog .done"));
+    await submit(); await sleep(900); await js("__answer('/tmp/x.pdf')"); await sleep(400);
+    check("save after cancel closes with the path in the toast", !(await dlgOpen()) && (await text(".toast")).includes("/tmp/x.pdf"));
+    await shareOn(); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit(); await sleep(900); await js("__answer(null)"); await sleep(400);
+    info("cancel with sharing supported", `message "${await text("dialog .done")}", buttons ${await actions()}`);
+  }, wipe);
+
+  await section("finished export dialog layout", async () => {
+    await openApp({ title: "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim() });
+    for (const [w, h] of [[1180, 820], [900, 700], [820, 1180], [744, 1133], [800, 568]]) {
+      await size(w, h); await js(`window.__TAURI_INTERNALS__ = { invoke: async () => "/Users/someone/Documents/" + "โฟลเดอร์ยาว".repeat(12) + "/x.pdf" }`); await shareOn();
+      await cardMenu("ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim(), "ส่งออก PDF"); await submit(); await sleep(900);
+      const m = await js(`(() => { const d = document.querySelector('dialog[open]'), r = d.getBoundingClientRect(); const bad = [...d.querySelectorAll('.actions button')].map((e) => { const x = e.getBoundingClientRect(); e.scrollIntoView({ block: "nearest" }); const y = e.getBoundingClientRect(); return { n: e.textContent, ok: x.height >= 43.9 && x.width >= 43.9 && y.bottom <= innerHeight && y.top >= 0 && y.left >= 0 && y.right <= innerWidth }; }).filter((b) => !b.ok);
+        return { w: d.scrollWidth - d.clientWidth, in: r.top >= 0 && r.bottom <= innerHeight, bad: bad.map((b) => b.n) }; })()`);
+      check(`${w}x${h}: finished dialog fits, long path wraps, buttons reachable`, m.w <= 0 && m.in && !m.bad.length, JSON.stringify(m));
+      await escape();
     }
     await size(1180, 820);
   }, wipe);
