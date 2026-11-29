@@ -908,7 +908,7 @@ try {
   // #13/#14: the iPad app (Tauri internals mocked + touch screen): Files location in the message; share = native popover on the button
   const ipad = await send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0,
     invoke: async (cmd, args, opts) => { window.__calls.push({ cmd, args: cmd === "save_pdf" ? null : args });
-      if (cmd === "save_pdf") return "/private/var/mobile/Containers/Data/Application/0A1B/Documents/" + decodeURIComponent(opts.headers["x-file-name"]);
+      if (cmd === "save_pdf") return decodeURIComponent(opts.headers["x-file-name"]); // iPad: Rust returns the file name only
       return null; } };` });
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   await reload();
@@ -923,7 +923,7 @@ try {
   const btn = await evaluate("(() => { const b = [...document.querySelectorAll('dialog button')].find((x) => x.textContent.includes('แชร์')); const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()");
   await clickText("dialog button", "แชร์");
   const share = await evaluate("window.__calls.find((c) => c.cmd === 'share_pdf')?.args ?? null");
-  check("#13 iPad: share asks the native popover for the saved file, anchored on the share button", !!share && share.path.endsWith("/Documents/ipad-test.pdf") && JSON.stringify(share.rect) === JSON.stringify(btn), JSON.stringify(share));
+  check("#13 iPad: share asks the native popover for the saved file (by name only), anchored on the share button", !!share && share.name === "ipad-test.pdf" && !("path" in share) && JSON.stringify(share.rect) === JSON.stringify(btn), JSON.stringify(share));
   await clickText("dialog .secondary-btn", "ปิด");
   await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: ipad.identifier });
   await send("Emulation.setTouchEmulationEnabled", { enabled: false });

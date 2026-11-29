@@ -81,8 +81,8 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
   const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
-  // after export, when sharing is possible; path: the saved file on iPad (native Share Sheet)
-  const [done, setDone] = useState<{ msg: string; pdf: File | null; path?: string } | null>(null);
+  // after export, when sharing is possible; name: the saved file on iPad (native Share Sheet)
+  const [done, setDone] = useState<{ msg: string; pdf: File | null; name?: string } | null>(null);
   const [exported, setExported] = useState(false); // labels only: "ปิด" / "ส่งออกอีกครั้ง" once a file was made
   useEffect(() => setDone(null), [scope, withBg, white, name]); // changed options: the exported file is stale, hide Share
   // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file), no trailing dot before ".pdf"
@@ -103,15 +103,15 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
     try {
       const bytes = await renderPdf(pages, { withBg, white, release }, (i) => setProgress([i, pages.length]));
       const where = await savePdf(bytes, `${file}.pdf`);
-      // iPad: the app's Documents folder is what Files shows as On My iPad › CEDT Notes, not the sandbox path (#14)
-      const shown = where && IPAD ? `Files › On My iPad › CEDT Notes › ${where.split("/").pop()}` : where;
+      // iPad: save_pdf returns just the file name; the app's Documents folder is On My iPad › CEDT Notes in Files (#14)
+      const shown = where && IPAD ? `Files › On My iPad › CEDT Notes › ${where}` : where;
       const msg = shown ? `ส่งออก PDF สำเร็จ — ${shown}` : "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์";
       const pdf = new File([bytes], `${file}.pdf`, { type: "application/pdf" });
       const shareable = IPAD ? !!where : !!navigator.canShare?.({ files: [pdf] }); // hidden when unsupported
       setProgress(null);
       setExported(true);
       if (where && !shareable) return onDone(msg);
-      setDone({ msg, pdf: shareable ? pdf : null, path: IPAD && where ? where : undefined });
+      setDone({ msg, pdf: shareable ? pdf : null, name: IPAD && where ? where : undefined });
     } catch (err) {
       setError(`ส่งออกไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
       setProgress(null);
@@ -147,7 +147,7 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
             <button type="button" className="primary-btn" onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               setError("");
-              (done.path ? invoke("share_pdf", { path: done.path, rect: [r.x, r.y, r.width, r.height] }) : navigator.share({ files: [done.pdf!] }))
+              (done.name ? invoke("share_pdf", { name: done.name, rect: [r.x, r.y, r.width, r.height] }) : navigator.share({ files: [done.pdf!] }))
                 .catch((err: unknown) => {
                   const er = err instanceof Error ? err : new Error(String(err));
                   if (er.name !== "AbortError") setError(`แชร์ไม่สำเร็จ: ${er.message}`); // AbortError = user closed the sheet
