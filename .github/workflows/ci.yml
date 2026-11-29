@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CHROME_PATH: /usr/bin/google-chrome
+  # CI-only: GitHub's Ubuntu runners block Chrome's user-namespace sandbox
+  CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+
+jobs:
+  web:
+    name: web (unit, build, smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - name: Install PDF renderer and Thai fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-thai-tlwg
+      - name: Start Vite dev server (port 1420)
+        run: |
+          nohup npx vite --port 1420 --strictPort > vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:1420/ >/dev/null && exit 0; sleep 1; done
+          cat vite.log; exit 1
+      - name: Editor smoke test (headless Chrome)
+        run: |
+          mkdir -p shots
+          node tests/editor-smoke.mjs shots | tee smoke.log
+          # the script always exits 0; fail on any FAIL/ERROR line
+          ! grep -E '^(FAIL|ERROR)' smoke.log
+      - name: Editor QA acceptance (headless Chrome)
+        run: node tests/editor-qa.mjs shots | tee qa.log
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-screenshots
+          path: |
+            shots/
+            *.log
+          retention-days: 7
+
+  rust:
+    name: rust (check, clippy, test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tauri Linux deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # tauri::generate_context! needs frontendDist (../dist) to exist; the web job checks the real build
+      - run: mkdir -p ../dist
+      - run: cargo check --locked --all-targets
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
