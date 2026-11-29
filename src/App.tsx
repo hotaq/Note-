@@ -76,6 +76,8 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ msg: string; pdf: File | null } | null>(null); // after export, when sharing is possible
+  const [exported, setExported] = useState(false); // labels only: "ปิด" / "ส่งออกอีกครั้ง" once a file was made
+  useEffect(() => setDone(null), [scope, withBg, white, name]); // changed options: the exported file is stale, hide Share
   // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file), no trailing dot before ".pdf"
   const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\.{2,}/g, "_").replace(/^[.\s]+|[.\s]+$/g, ""); // "สรุป." must not become "สรุป..pdf"
   const ok = ink.validName(file, 80) && !progress;
@@ -98,6 +100,7 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
       const pdf = new File([bytes], `${file}.pdf`, { type: "application/pdf" });
       const shareable = !!navigator.canShare?.({ files: [pdf] }); // hidden when unsupported
       setProgress(null);
+      setExported(true);
       if (where && !shareable) return onDone(msg);
       setDone({ msg, pdf: shareable ? pdf : null });
     } catch (err) {
@@ -128,14 +131,14 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
         {error && <p className="error" role="alert">{error}</p>}
         {done && <p className="done" role="status">{done.msg}</p>}
         <div className="actions">
-          <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>{done ? "ปิด" : "ยกเลิก"}</button>
+          <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>{exported ? "ปิด" : "ยกเลิก"}</button>
           {done?.pdf && (
             // share() is the first call in the click handler: a separate tap keeps the user gesture valid on iPad
-            <button type="button" className="primary-btn" onClick={() => navigator.share({ files: [done.pdf!] }).catch((e: Error) => {
+            <button type="button" className="primary-btn" onClick={() => (setError(""), navigator.share({ files: [done.pdf!] })).catch((e: Error) => {
               if (e.name !== "AbortError") setError(`แชร์ไม่สำเร็จ: ${e.message}`); // AbortError = user closed the sheet
             })}><Icon name="share" />แชร์</button>
           )}
-          <button className={done?.pdf ? "secondary-btn" : "primary-btn"} disabled={!ok}>{done ? "ส่งออกอีกครั้ง" : "ส่งออก PDF"}</button>
+          <button className={done?.pdf ? "secondary-btn" : "primary-btn"} disabled={!ok}>{exported ? "ส่งออกอีกครั้ง" : "ส่งออก PDF"}</button>
         </div>
       </form>
     </Dialog>
