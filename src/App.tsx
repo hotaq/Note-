@@ -226,6 +226,7 @@ export default function App() {
   };
   const [modal, setModal] = useState<Modal | null>(null);
   const [toast, setToast] = useState("");
+  const creating = useRef(false); // Quick Create in flight: a second tap must not make a duplicate (BUG-29)
 
   useEffect(() => {
     db.load().then(setData, (e) => setLoadError(String(e)));
@@ -281,14 +282,17 @@ export default function App() {
     });
   };
   // Quick Create (AC-QCR-01..03): filtered subject, auto title, last paper; stored before the editor opens
-  const quickCreate = () => {
+  const quickCreate = async () => {
+    if (creating.current) return;
+    creating.current = true;
     const subject = subjects.find((s) => s.id === filter) ?? null; // "all" / "none" (ทั่วไป) → no subject
     const title = ink.autoTitle(subject?.name ?? null, notebooks.map((n) => n.title));
     const created = ink.newNotebook(crypto.randomUUID(), title, subject?.id ?? null, ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)));
-    persist([[db.nbKey(created.id), created]], [], () => {
+    await persist([[db.nbKey(created.id), created]], [], () => {
       notebooks.push(created);
       setOpenId(created.id);
     });
+    creating.current = false;
   };
   const saveNotebook = (nb: Notebook, f: NbForm) => {
     const updated = { ...nb, title: f.title, subjectId: f.subjectId, updatedAt: Date.now() };

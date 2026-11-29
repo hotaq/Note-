@@ -72,6 +72,14 @@ assert.equal(autoTitle(null, [], d), `โน้ต · ${day}`);
 assert.equal(autoTitle("Math II", [`Math II · ${day}`], d), `Math II · ${day} (2)`);
 assert.equal(autoTitle("Math II", [`Math II · ${day}`, `Math II · ${day} (2)`], d), `Math II · ${day} (3)`);
 assert.ok(validName(autoTitle("x".repeat(40), [], d), 60));
+// BUG-30: long emoji subject names are shortened by whole graphemes; the date always stays; no broken characters
+for (const subj of ["a" + "😀".repeat(30), "😀".repeat(40), "👨‍👩‍👧‍👦".repeat(12), "ก".repeat(40)]) {
+  const t = autoTitle(subj, [], d);
+  assert.ok(t.endsWith(` · ${day}`), t);
+  assert.ok(!/[\uD800-\uDFFF]/u.test(t.replace(/[\u{10000}-\u{10FFFF}]/gu, "")), `lone surrogate in ${t}`);
+  assert.ok(validName(autoTitle(subj, [t, ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((n) => `${t} (${n})`)], d), 60));
+  assert.ok(subj.startsWith(t.slice(0, -` · ${day}`.length)), t); // prefix of the subject, cut between graphemes
+}
 assert.deepEqual(["grid", "ruled", "blank", "grid", "grid"], ["grid", "ruled", "blank", "neon", null].map((v) => parseBg(v)));
 
 console.log("ink tests passed");

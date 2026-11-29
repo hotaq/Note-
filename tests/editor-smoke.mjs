@@ -458,6 +458,17 @@ try {
   await shot("quick-create-first.png");
   await back();
   await clickText(".side-item", "สมุดทั้งหมด");
+  // BUG-29: a second tap while a slow (400ms) write is in flight must not create a duplicate
+  await evaluate(`(() => { const real = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a);
+    if (a[1] === "readwrite") { const st = tx.objectStore("kv"), t0 = Date.now(); const keep = () => { if (Date.now() - t0 < 400) st.count().onsuccess = keep; }; st.count().onsuccess = keep; } return tx; }; })()`);
+  await evaluate("document.querySelector('.lib-top .cta-btn').click()");
+  await sleep(150);
+  await evaluate("document.querySelector('.lib-top .cta-btn')?.click()");
+  await sleep(900);
+  await reload();
+  const titles = (await savedNbs()).map((n) => n.title).filter((t) => t.startsWith(`โน้ต · ${day}`)).sort();
+  check("BUG-29 double tap during a slow write → one new notebook", JSON.stringify(titles) === JSON.stringify([`โน้ต · ${day}`, `โน้ต · ${day} (2)`, `โน้ต · ${day} (3)`]), JSON.stringify(titles));
+  await shot("quick-create-double-tap.png");
 
   // BUG-25: the title clamp sits on an inner span (WebKit ignores -webkit-line-clamp on <button>)
   await openNb("Week 05");
