@@ -1197,8 +1197,8 @@ try {
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   const LONG = "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim();
   // every element matched by sel is >=44, inside the window and actually the thing under a finger
-  const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const row = e.closest('.swatches'), at = row?.scrollLeft; if (row) e.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' }); const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
-    const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); if (row) row.scrollLeft = at; return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
+  const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const row = e.closest('.swatches'), chain = []; if (row) for (let p = e.parentElement; p; p = p.parentElement) chain.push([p, p.scrollLeft, p.scrollTop]); if (row) e.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' }); const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
+    const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); for (const [p, x, y] of chain) { p.scrollLeft = x; p.scrollTop = y; } return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
   // colours not fully visible without scrolling, and whether the capsule could be centred with every colour showing
   const capsule = () => js(`(() => { const w = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0, row = document.querySelector('.swatches'), rr = row.getBoundingClientRect(), all = [...row.querySelectorAll('.swatch')];
     const seen = all.filter((e) => { const r = e.getBoundingClientRect(); return r.left >= rr.left - 1 && r.right <= rr.right + 1; });
@@ -1434,6 +1434,78 @@ try {
         check(`${w} card, edited ${age}: subject "Math II" fully readable`, m.need <= m.shown + 1, `shown ${m.shown}px of ${m.need}px "${m.time}"`);
         if (w === 1180 && age === "3 weeks") await shot("qa-pr6-r2-library-1180-meta.png");
       }
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  // ---- round 3 (BUG-24..26) ----
+  await section("PR6 r3 title and save states at phone/Split View widths", async () => {
+    await seed(SUBJ, [mkNb(NB, LONG, "s1", { pages: [pg("grid", [ln(200)])] })]);
+    for (const w of [520, 519, 480, 421, 420, 419, 400, 375, 320]) {
+      await size(w, 800); await load(); await openCard(LONG);
+      for (const state of ["saved", "saving", "error"]) {
+        if (state === "saving") { await js("window.__t = window.setTimeout; window.setTimeout = (f, ms, ...a) => __t(f, ms === 800 ? 60000 : ms, ...a)"); await background("เส้นบรรทัด"); await sleep(200); await js("window.setTimeout = window.__t"); }
+        if (state === "error") { await failWrites(); await background("เปล่า"); await sleep(1300); }
+        const m = await js(`(() => { const vis = [...document.querySelectorAll('.tb-left > *, .tb-right > *')].filter((e) => e.getBoundingClientRect().width > 0).map((e) => [e.getAttribute('aria-label') || e.textContent.slice(0, 12) || e.className, e.getBoundingClientRect()]);
+          const over = []; for (let i = 0; i < vis.length; i++) for (let j = i + 1; j < vis.length; j++) { const a = vis[i][1], b = vis[j][1]; if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) over.push(vis[i][0].slice(0, 12) + '/' + vis[j][0].slice(0, 12)); }
+          const t = ${q(".nb-title")}.getBoundingClientRect(), p = ${q(".save-pill")}.getBoundingClientRect(), bar = ${q(".topbar")}.getBoundingClientRect(), l = ${q(".tb-left")}.getBoundingClientRect();
+          return { over, title: Math.round(t.width), pillW: Math.round(p.width), pillH: Math.round(p.height), pillIn: p.top >= l.top - 0.5 && p.bottom <= l.bottom + 0.5, bar: Math.round(bar.height) }; })()`);
+        const bad = await reachable(".topbar button");
+        const msg = `title=${m.title} pill=${m.pillW}x${m.pillH} bar=${m.bar} overlap=[${m.over}] bad=[${bad.join("; ")}]`;
+        if (w === 320) info(`320 ${state} (iPad Slide Over minimum)`, msg);
+        else if (state === "saving" && w <= 375) { info(`${w} saving (transient)`, msg); check(`BUG-26 ${w} saving: nothing overlaps`, !m.over.length && m.pillIn, msg); }
+        else check(`BUG-26 ${w} ${state}: nothing overlaps, every visible button >=44 and tappable, title ${state === "error" && w < 420 ? "hidden" : "shown"}`, !m.over.length && !bad.length && m.pillIn && (state === "error" && w < 420 ? m.title === 0 : m.title >= 44), msg);
+        if (state !== "saved" && [440, 480, 519, 420, 419, 375, 320].includes(w)) await shot(`qa-pr6-r3-${w}-${state}.png`);
+        if (state === "error") {
+          await healWrites(); await clickSel(q(".save-pill.error"), 500);
+          check(`${w}: tapping retry saves and brings the title back`, (await pill()) === "บันทึกแล้ว" && (await js(`${q(".nb-title")}.getBoundingClientRect().width`)) > 0);
+        }
+      }
+      await clickSel(q(".nb-title"), 300);
+      check(`${w}: tapping the title still opens rename with the full name`, (await js(`${q("dialog[open] input")}?.value`)) === LONG);
+      await escape(); await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r3 title clamp markup (BUG-25)", async () => {
+    await seed(SUBJ, [mkNb(NB, LONG, "s1")]);
+    for (const w of [1180, 900, 800]) {
+      await size(w, 700); await load(); await openCard(LONG);
+      const m = await js(`(() => { const e = ${q(".nb-title span")}, s = getComputedStyle(e), t = ${q(".nb-title")}.getBoundingClientRect(), p = ${q(".save-pill")}.getBoundingClientRect(); return { clamp: s.webkitLineClamp, over: e.scrollHeight > e.clientHeight, h: Math.round(e.getBoundingClientRect().height), full: e.textContent === ${JSON.stringify(LONG)}, gap: Math.round(p.left - t.right) }; })()`);
+      check(`${w}: long title clamps to one line on the inner span, tick beside it`, m.clamp === "1" && m.over && m.h <= 44 && m.full && m.gap >= 0 && m.gap <= 12, JSON.stringify(m));
+      await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r3 card meta lines at every width and age", async () => {
+    const H = 3600000, subj = [{ id: "s1", name: "Math II", color: "blue" }, { id: "s3", name: "วิชาชื่อยาวมาก ๆ เพื่อดูการตัดคำ", color: "orange" }];
+    for (const [age, ms] of [["5 min", 300000], ["23 h", 23 * H], ["3 weeks", 22 * 24 * H], ["11 months", 330 * 24 * H]]) {
+      await seed(subj, [mkNb("a", "หนึ่ง", "s1", { updatedAt: Date.now() - ms - 1000 }), mkNb("b", "สอง", "s3", { updatedAt: Date.now() - ms - 2000 })]);
+      for (const w of [1180, 1024, 900, 820, 720, 719, 600, 507, 440, 375, 320]) {
+        await size(w, 900); await load();
+        const m = await js(`(() => { const full = (e) => e.scrollWidth <= e.clientWidth + 1;
+          const read = (c) => { const s = c.querySelector('.meta .subj'), t = c.querySelector('.meta .time'), box = c.getBoundingClientRect(), a = s.getBoundingClientRect(), b = t.getBoundingClientRect(), d = s.querySelector('.dot').getBoundingClientRect(), mid = c.querySelector('.mid-dot');
+            return { name: s.textContent, s: full(s), sw: Math.round(s.clientWidth), t: full(t), tw: Math.round(t.clientWidth), need: t.scrollWidth, time: t.textContent, two: b.top >= a.bottom - 1, mid: getComputedStyle(mid).display !== 'none', inside: a.right <= box.right + 1 && b.right <= box.right + 1, dot: Math.round(d.width), card: Math.round(box.width) }; };
+          return { cards: [...document.querySelectorAll('.card')].map(read), cont: [...document.querySelectorAll('.continue-card')].map(read), over: document.documentElement.scrollWidth - innerWidth }; })()`);
+        const [a, b] = m.cards;
+        check(`BUG-24 ${w} card, ${age}: subject and time on two lines, both readable, no "·"`, m.cards.every((c) => c.two && !c.mid && c.inside && c.dot >= 8 && (c.t || (w <= 375 && c.tw >= 80))) && a.s && a.name === "Math II" && (b.s || b.sw >= 60) && m.over <= 0,
+          `card=${a.card} subj=${a.sw}/${b.sw}px time=${a.tw}/${a.need}px "${a.time}"`);
+        check(`BUG-27 ${w} continue row, ${age}: one line, short subject and edit time readable`, m.cont.every((c) => !c.two && c.mid && c.inside && c.dot >= 8) && m.cont[0].s && m.cont.every((c) => c.t),
+          m.cont.map((c) => `subj=${c.sw}px${c.s ? "" : "(cut)"} time=${c.tw}/${c.need}`).join(" | "));
+        if (age === "3 weeks" && [1180, 900, 375].includes(w)) await shot(`qa-pr6-r3-library-${w}.png`);
+      }
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r3 selected colour after a window resize", async () => {
+    await openApp(); await size(800, 760); await load(); await openCard("สมุด QA");
+    for (const w of [440, 800, 440, 375]) {
+      await size(w, 760); await sleep(300);
+      const c = await capsule();
+      check(`resize to ${w}: selected colour still visible`, c.selectedSeen, JSON.stringify(c));
     }
     await size(1180, 820);
   }, wipe);
