@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CEDT Notes — 1-Tap Quick Create UX Comparison</title>
+  <style>
+    :root {
+      --bg: #f7f8fa;
+      --surface: #ffffff;
+      --muted: #f1f2f5;
+      --text: #14151a;
+      --sub: #5c6270;
+      --dim: #8d94a3;
+      --border: rgba(20, 21, 26, 0.08);
+      --accent: #3b5bdb;
+      --accent-soft: rgba(59, 91, 219, 0.10);
+      --danger: #e03131;
+      --danger-soft: rgba(224, 49, 49, 0.09);
+      --success: #099268;
+      --success-soft: rgba(9, 146, 104, 0.10);
+      --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Noto Sans Thai", sans-serif;
+      --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      padding: 32px 36px;
+      width: 1180px;
+      height: 720px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+      -webkit-font-smoothing: antialiased;
+    }
+    header { display: flex; justify-content: space-between; align-items: baseline; }
+    h1 { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+    .tag {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 2px 10px rgba(20, 21, 26, 0.04);
+    }
+    .panel.after {
+      border: 1.5px solid rgba(9, 146, 104, 0.35);
+      box-shadow: 0 8px 24px rgba(9, 146, 104, 0.08);
+    }
+    .panel-head { display: flex; align-items: center; gap: 10px; }
+    .badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .badge.old { background: var(--danger-soft); color: var(--danger); }
+    .badge.new { background: var(--success-soft); color: var(--success); }
+    .panel-title { font-size: 16px; font-weight: 700; }
+    .panel-sub { font-size: 13px; color: var(--sub); margin-left: auto; }
+
+    .steps { display: flex; align-items: center; gap: 12px; }
+    .step {
+      flex: 1;
+      background: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      min-height: 112px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      justify-content: center;
+    }
+    .step.bad { background: #fff7f7; border-color: rgba(224, 49, 49, 0.18); }
+    .step.good { background: #f3fbf8; border-color: rgba(9, 146, 104, 0.24); }
+    .step-num { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--dim); }
+    .step.bad .step-num { color: var(--danger); }
+    .step.good .step-num { color: var(--success); }
+    .step-title { font-size: 14.5px; font-weight: 700; }
+    .step-desc { font-size: 12.5px; color: var(--sub); line-height: 1.4; }
+    .arrow { color: var(--dim); font-size: 20px; font-weight: 700; flex-shrink: 0; }
+
+    .mock-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      margin-top: 2px;
+    }
+    .mock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: #14151a;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .defaults-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    .def-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .def-label { font-size: 11.5px; font-weight: 600; color: var(--dim); margin-bottom: 4px; }
+    .def-val { font-size: 14px; font-weight: 700; color: var(--text); }
+    .def-note { font-size: 12px; color: var(--sub); margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CEDT Notes v2.1 — ปรับการสร้างโน้ตเป็น 1-Tap (แบบ A)</h1>
+    <span class="tag">Apple Notes / Notability Flow · Ponytail Ultra</span>
+  </header>
+
+  <!-- BEFORE -->
+  <section class="panel">
+    <div class="panel-head">
+      <span class="badge old">เดิม (ใช้ยากบน iPad)</span>
+      <span class="panel-title">ต้องผ่านฟอร์ม 4–5 ขั้นตอนก่อนเริ่มเขียน</span>
+      <span class="panel-sub">บังคับพิมพ์ชื่อขณะถือ Apple Pencil</span>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">STEP 1</div>
+        <div class="step-title">แตะ + สมุดใหม่</div>
+        <div class="step-desc">เด้ง Modal ฟอร์มบังหน้าจอ</div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step bad">
+        <div class="step-num">STEP 2 (ติดขัด)</div>
+        <div class="step-title">บังคับพิมพ์ชื่อสมุด</div>
+        <div class="step-desc">ต้องวาง Pencil มาจิ้มคีย์บอร์ด ปุ่มสร้างถูกปิดไว้</div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step bad">
+        <div class="step-num">STEP 3–4</div>
+        <div class="step-title">เลือกวิชา &amp; กระดาษ</div>
+        <div class="step-desc">เลือก dropdown &lt;select&gt; + กดปุ่มกระดาษ</div>
+      </div>
+      <div class="arrow">→</div>
+      <div class="step">
+        <div class="step-num">STEP 5</div>
+        <div class="step-title">กด "สร้างสมุด"</div>
+        <div class="step-desc">เพิ่งได้เริ่มเขียนเส้นแรก</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AFTER -->
+  <section class="panel after">
+    <div class="panel-head">
+      <span class="badge new">ใหม่ (แบบ A — แนะนำ)</span>
+      <span class="panel-title">1 แตะเข้าหน้ากระดาษพร้อมจดทันที (Deferred Organization)</span>
+      <span class="panel-sub">ตัด Modal สร้างสมุดออกทั้งหมด</span>
+    </div>
+    <div class="steps">
+      <div class="step good" style="flex: 0.9;">
+        <div class="step-num">1 TAP</div>
+        <div class="step-title">แตะ + สมุดใหม่</div>
+        <div class="mock-bar">
+          <span style="font-size:13px; font-weight:700;">● Math II</span>
+          <span class="mock-pill">+ สมุดใหม่</span>
+        </div>
+      </div>
+      <div class="arrow" style="color:var(--success);">→</div>
+      <div class="step good" style="flex: 1.5;">
+        <div class="step-num">INSTANT CANVAS</div>
+        <div class="step-title">เปิดหน้าเขียนทันที ไม่ต้องพิมพ์ชื่อก่อน</div>
+        <div class="step-desc">เริ่มจดด้วย Apple Pencil ได้เลย · แตะชื่อบน Top Bar เพื่อแก้ชื่อ หรือแตะไอคอนกระดาษเพื่อสลับลายทีหลังได้ตลอด</div>
+      </div>
+    </div>
+
+    <div class="defaults-row">
+      <div class="def-card">
+        <div class="def-label">รายวิชาอัตโนมัติ</div>
+        <div class="def-val">อิงตามวิชาที่เปิดอยู่</div>
+        <div class="def-note">อยู่ Math II → เข้า Math II / อยู่ทั้งหมด → ทั่วไป</div>
+      </div>
+      <div class="def-card">
+        <div class="def-label">ชื่อสมุดอัตโนมัติ (ไม่ซ้ำ)</div>
+        <div class="def-val">Math II · 29 พ.ย.</div>
+        <div class="def-note">ซ้ำวันเดียวกันต่อ (2), (3) · แก้ทีหลังได้ทุกเมื่อ</div>
+      </div>
+      <div class="def-card">
+        <div class="def-label">ลายกระดาษเริ่มต้น</div>
+        <div class="def-val">จำลายล่าสุด (lastBg)</div>
+        <div class="def-note">ครั้งแรกเริ่มที่ ตารางกริด · สลับ 1 แตะบน Top Bar</div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
