@@ -148,8 +148,7 @@ async function pump() {
         for (const [old, b] of lru) if (lru.size > MAX_BITMAPS) b.close(), lru.delete(old);
       }
     } catch (e) {
-      if (g === gen) failed.add(k);
-      console.error("PDF page", k, e);
+      if (g === gen) failed.add(k), console.error("PDF page", k, e); // else: released mid-load ("Transport destroyed"), expected
     }
     busy = null;
     for (const cb of want.cbs) cb();
