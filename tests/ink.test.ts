@@ -1,6 +1,6 @@
 // Run: npm test  (Node 24 runs TypeScript directly)
 import assert from "node:assert/strict";
-import { addPoint, autoTitle, checkSubjects, parseBg, commit, eraseAlong, hits, onPaper, newNotebook, parseNotebook, penWidth, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
+import { addPoint, autoTitle, checkSubjects, parseBg, commit, eraseAlong, hits, isPdfHead, onPaper, newNotebook, pageSize, parseNotebook, pdfPageSize, pdfTitle, penWidth, PDF_ERR, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
 
 // AC-EDT-01: pressure changes width clearly
 assert.ok(penWidth(4, 0.9) > penWidth(4, 0.2) * 1.8);
@@ -81,5 +81,46 @@ for (const subj of ["a" + "😀".repeat(30), "😀".repeat(40), "👨‍👩‍�
   assert.ok(subj.startsWith(t.slice(0, -` · ${day}`.length)), t); // prefix of the subject, cut between graphemes
 }
 assert.deepEqual(["grid", "ruled", "blank", "grid", "grid"], ["grid", "ruled", "blank", "neon", null].map((v) => parseBg(v)));
+
+// ---- PDF import ----
+// AC-PDF-IMP-03: page size from the PDF (pt), long edge 1123, clamped to 200..1123
+assert.deepEqual(pdfPageSize(595.28, 841.89), [794, 1123]); // A4 portrait
+assert.deepEqual(pdfPageSize(841.89, 595.28), [1123, 794]); // A4 landscape
+assert.deepEqual(pdfPageSize(960, 540), [1123, 632]); // 16:9
+assert.deepEqual(pdfPageSize(720, 540), [1123, 842]); // 4:3
+assert.deepEqual(pdfPageSize(2000, 10), [1123, 200]); // a strip never becomes 0 px tall
+assert.deepEqual(pageSize(newNotebook("x", "x", null).pages[0]), [794, 1123]); // old pages: A4
+// ink reaches every edge of a landscape page and stays on it
+const wide: [number, number] = [1123, 632];
+assert.ok(onPaper(1120, 630, wide) && !onPaper(1120, 640, wide) && !onPaper(800, 1000, wide));
+const edge: Stroke = { tool: "pen", color: "primary", size: 2.5, pts: [] };
+addPoint(edge, 2000, 2000, 0.5, wide);
+assert.deepEqual(edge.pts.slice(0, 2), [1123, 632]);
+
+// AC-PDF-IMP-02: title from the file name, (2) when taken; §4.1 fallback and grapheme-safe cut
+assert.equal(pdfTitle("Week05_Fourier.pdf", [], d), "Week05 Fourier");
+assert.equal(pdfTitle("Week05_Fourier.PDF", ["Week05 Fourier"], d), "Week05 Fourier (2)");
+assert.equal(pdfTitle("  สรุป__บทที่ 3   ก่อนสอบ .pdf", [], d), "สรุป บทที่ 3 ก่อนสอบ");
+assert.equal(pdfTitle(".pdf", [], d), `เอกสาร PDF · ${day}`);
+for (const f of ["😀".repeat(70) + ".pdf", "👨‍👩‍👧‍👦".repeat(20) + ".pdf", "ที่".repeat(40) + ".pdf"]) {
+  const t = pdfTitle(f, [], d);
+  assert.ok(validName(pdfTitle(f, [t, ...[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => `${t} (${n})`)], d), 60), t);
+  assert.ok(f.startsWith(t), t); // cut between graphemes only
+}
+
+// AC-PDF-IMP-08: header check, error texts
+const enc = (s: string) => new TextEncoder().encode(s);
+assert.ok(isPdfHead(enc("%PDF-1.7\n...")) && isPdfHead(enc("\n\n junk %PDF-1.4")));
+assert.ok(!isPdfHead(enc("hello, this is a text file")) && !isPdfHead(enc(" ".repeat(1100) + "%PDF-1.4")));
+assert.equal(PDF_ERR.big(60 * 1048576), "ไฟล์มีขนาด 60.0 MB เกินขนาดสูงสุดที่รองรับ (50 MB)");
+assert.ok(!PDF_ERR.engine.includes("เสียหาย")); // BUG-34: a missing PDF engine is not a damaged file
+assert.equal(PDF_ERR.pages(151), "ไฟล์นี้มี 151 หน้า เกินจำนวนสูงสุดที่รองรับ (150 หน้าต่อเล่ม) แนะนำให้แบ่งไฟล์ก่อนนำเข้า");
+
+// PDF pages round-trip; bad sizes / refs are rejected (§4.2)
+const pdfNb = newNotebook("p", "Slides", null);
+pdfNb.pages = [{ bg: "blank", strokes: [line(50)], w: 1123, h: 632, pdf: { docId: "d1", pageIndex: 0 } }, { bg: "grid", strokes: [] }];
+assert.deepEqual(parseNotebook(JSON.stringify(pdfNb)), pdfNb);
+for (const bad of [{ w: 0 }, { h: 5000 }, { w: "794" }, { pdf: { docId: "", pageIndex: 0 } }, { pdf: { docId: "d1", pageIndex: -1 } }, { pdf: { docId: "d1", pageIndex: 1.5 } }, { pdf: null }])
+  assert.equal(parseNotebook(JSON.stringify({ ...pdfNb, pages: [{ ...pdfNb.pages[0], ...bad }] })), null, JSON.stringify(bad));
 
 console.log("ink tests passed");

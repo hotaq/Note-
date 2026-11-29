@@ -1,5 +1,6 @@
 // Storage: IndexedDB (built into WKWebView, far larger than localStorage's ~5 MB, no plugin or Rust code).
-// One key-value store: "subjects" → Subject[], "nb:<id>" → Notebook.
+// One key-value store: "subjects" → Subject[], "nb:<id>" → Notebook,
+// "pdf:<docId>:raw" → imported PDF (Blob), "pdf:<docId>:p:<i>" → rendered page image (Blob, made lazily).
 import { checkNotebook, checkSubjects, parseNotebook, type Notebook, type Subject } from "./ink";
 
 const LEGACY = "cedt-notes:v1:sample"; // PR #1 saved one notebook here
@@ -20,15 +21,39 @@ const req = <T>(r: IDBRequest<T>) =>
     r.onerror = () => rej(r.error);
   });
 
-// One transaction; resolves only once the data is committed
-export async function write(puts: [string, unknown][], dels: string[] = []) {
-  const tx = (await db()).transaction("kv", "readwrite"), store = tx.objectStore("kv");
-  for (const [k, v] of puts) store.put(v, k);
-  for (const k of dels) store.delete(k);
-  await new Promise<void>((res, rej) => {
+const committed = (tx: IDBTransaction) =>
+  new Promise<void>((res, rej) => {
     tx.oncomplete = () => res();
     tx.onerror = tx.onabort = () => rej(tx.error ?? new Error("IndexedDB write aborted"));
   });
+
+// One transaction; resolves only once the data is committed, all or nothing
+export async function write(puts: [string, unknown][], dels: (string | IDBKeyRange)[] = []) {
+  const tx = (await db()).transaction("kv", "readwrite"), store = tx.objectStore("kv");
+  const done = committed(tx);
+  try {
+    for (const [k, v] of puts) store.put(v, k);
+    for (const k of dels) store.delete(k);
+  } catch (e) {
+    tx.abort(); // a put that throws (e.g. quota) must not let the earlier puts commit
+    done.catch(() => {});
+    throw e;
+  }
+  await done;
+}
+export const get = async (key: string) => req((await db()).transaction("kv").objectStore("kv").get(key));
+
+// Delete a notebook and, in the same transaction, every pdf:* key no remaining notebook uses
+// (also sweeps files left by deleted PDF pages or an interrupted import)
+export async function deleteNotebook(id: string, remaining: Notebook[]) {
+  const used = new Set(remaining.flatMap((n) => n.pages.map((p) => p.pdf?.docId)));
+  const tx = (await db()).transaction("kv", "readwrite"), store = tx.objectStore("kv");
+  store.delete(nbKey(id));
+  const keys = store.getAllKeys(IDBKeyRange.bound("pdf:", "pdf:\uffff"));
+  keys.onsuccess = () => {
+    for (const k of keys.result as string[]) if (!used.has(k.split(":")[1])) store.delete(k);
+  };
+  await committed(tx);
 }
 
 export async function saveNotebook(nb: Notebook) {

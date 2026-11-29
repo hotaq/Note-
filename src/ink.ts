@@ -3,7 +3,9 @@ export type Tool = "pen" | "hl" | "eraser";
 export type Bg = "blank" | "ruled" | "grid";
 // pts is flat [x, y, pressure, x, y, pressure, ...] in A4 paper units — compact to store
 export type Stroke = { tool: "pen" | "hl"; color: string; size: number; pts: number[] };
-export type Page = { bg: Bg; strokes: Stroke[] };
+// Imported PDF pages: w/h follow the PDF page (long edge 1123), pdf points to the original file in IndexedDB
+export type PdfPageRef = { docId: string; pageIndex: number };
+export type Page = { bg: Bg; strokes: Stroke[]; w?: number; h?: number; pdf?: PdfPageRef };
 // subjectId null (or a deleted subject) = "ทั่วไป"
 export type Notebook = { v: 1; id: string; title: string; subjectId: string | null; updatedAt: number; current: number; pages: Page[] };
 export type Subject = { id: string; name: string; color: string };
@@ -19,6 +21,12 @@ export const SUBJECT_COLORS = ["blue", "orange", "pink", "green", "purple", "sla
 const BGS: Bg[] = ["blank", "ruled", "grid"];
 
 export const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+export const pageSize = (p: Page): [number, number] => [p.w ?? PAGE_W, p.h ?? PAGE_H];
+// PDF page size in pt → paper units: long edge 1123 (A4 portrait = 794×1123, 16:9 = 1123×632)
+export function pdfPageSize(w: number, h: number): [number, number] {
+  const s = PAGE_H / Math.max(w, h), fit = (v: number) => clamp(Math.round(v * s), 200, PAGE_H);
+  return [fit(w), fit(h)];
+}
 export const penWidth = (base: number, p: number) => base * (0.45 + 0.95 * clamp(p, 0.05, 1));
 
 export const newPage = (bg: Bg): Page => ({ bg, strokes: [] });
@@ -28,19 +36,44 @@ export const newNotebook = (id: string, title: string, subjectId: string | null,
 // Quick Create: "<วิชา> · <วัน เดือน>", " (2)", " (3)"... when the title is already in the library
 export function autoTitle(subjectName: string | null, existing: string[], date = new Date()) {
   const suffix = ` · ${new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short" }).format(date)}`;
-  // Only the subject part is shortened, by whole graphemes (emoji stay intact), so the date is always kept;
-  // budget in code points (what validName counts) leaves room for " (99)" within 60
-  let name = "", budget = 60 - 5 - Array.from(suffix).length;
-  for (const { segment } of new Intl.Segmenter("th", { granularity: "grapheme" }).segment(subjectName ?? "โน้ต")) {
+  // Only the subject part is shortened, so the date is always kept
+  return unique(cut(subjectName ?? "โน้ต", 60 - 5 - Array.from(suffix).length) + suffix, existing);
+}
+// Shorten by whole graphemes (Thai vowels, emoji stay intact) to `budget` code points (what validName counts);
+// callers leave room for " (99)" within 60
+function cut(s: string, budget: number) {
+  let out = "";
+  for (const { segment } of new Intl.Segmenter("th", { granularity: "grapheme" }).segment(s)) {
     if ((budget -= Array.from(segment).length) < 0) break;
-    name += segment;
+    out += segment;
   }
-  const base = name + suffix;
+  return out;
+}
+function unique(base: string, existing: string[]) {
   const taken = new Set(existing);
   let title = base;
   for (let n = 2; taken.has(title); n++) title = `${base} (${n})`;
   return title;
 }
+// Imported PDF: "Week05_Fourier.pdf" → "Week05 Fourier" (spec §4.1)
+export function pdfTitle(fileName: string, existing: string[], date = new Date()) {
+  const name = cut(fileName.replace(/\.pdf$/i, "").replace(/[_\s]+/g, " ").trim(), 55).trim();
+  return name ? unique(name, existing) : autoTitle("เอกสาร PDF", existing, date);
+}
+
+// ---- PDF import limits / checks (spec §3.2) ----
+export const PDF_MAX_BYTES = 50 * 1024 * 1024;
+export const PDF_MAX_PAGES = 150;
+// "%PDF-" within the first 1024 bytes (readers accept a little junk before the header)
+export const isPdfHead = (head: Uint8Array) => new TextDecoder("latin1").decode(head.subarray(0, 1024)).includes("%PDF-");
+export const PDF_ERR = {
+  bad: "ไม่สามารถเปิดไฟล์นี้ได้ — ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF ที่ถูกต้อง",
+  password: "ไฟล์ PDF นี้ติดรหัสผ่าน — กรุณาปลดล็อกรหัสผ่านก่อนนำเข้า",
+  big: (bytes: number) => `ไฟล์มีขนาด ${(bytes / 1048576).toFixed(1)} MB เกินขนาดสูงสุดที่รองรับ (50 MB)`,
+  pages: (n: number) => `ไฟล์นี้มี ${n} หน้า เกินจำนวนสูงสุดที่รองรับ (150 หน้าต่อเล่ม) แนะนำให้แบ่งไฟล์ก่อนนำเข้า`,
+  quota: "พื้นที่เก็บข้อมูลในเครื่องไม่พอสำหรับไฟล์นี้ — ลองลบสมุดที่ไม่ใช้แล้วลองใหม่",
+  engine: "เปิดตัวอ่าน PDF ไม่ได้ — ลองปิดแล้วเปิดแอปใหม่",
+};
 // Last paper background chosen in the editor (localStorage value, validated)
 export const LAST_BG_KEY = "cedt-notes:lastBg";
 export const parseBg = (v: string | null): Bg => (BGS.includes(v as Bg) ? (v as Bg) : "grid");
@@ -51,12 +84,12 @@ export const validName = (s: string, max: number) => {
   return n >= 1 && n <= max;
 };
 
-export const onPaper = (x: number, y: number) => x >= 0 && y >= 0 && x <= PAGE_W && y <= PAGE_H;
+export const onPaper = (x: number, y: number, [w, h] = [PAGE_W, PAGE_H]) => x >= 0 && y >= 0 && x <= w && y <= h;
 
-// Points are clamped to the page so ink never leaves the A4 sheet (PDF export)
-export function addPoint(s: Stroke, x: number, y: number, p: number) {
+// Points are clamped to the page so ink never leaves the sheet (PDF export)
+export function addPoint(s: Stroke, x: number, y: number, p: number, [w, h] = [PAGE_W, PAGE_H]) {
   const r1 = (v: number) => Math.round(v * 10) / 10;
-  s.pts.push(r1(clamp(x, 0, PAGE_W)), r1(clamp(y, 0, PAGE_H)), Math.round(p * 100) / 100);
+  s.pts.push(r1(clamp(x, 0, w)), r1(clamp(y, 0, h)), Math.round(p * 100) / 100);
 }
 
 function segDist(px: number, py: number, ax: number, ay: number, bx: number, by: number) {
@@ -108,8 +141,10 @@ export function redo(page: Page, h: History) {
 // Older saves without id/subjectId/updatedAt get defaults so they can be migrated.
 export function checkNotebook(nb: any): Notebook | null {
   if (nb?.v !== 1 || !Array.isArray(nb.pages) || !nb.pages.length) return null;
+  const side = (v: unknown) => v === undefined || (Number.isFinite(v) && (v as number) >= 200 && (v as number) <= PAGE_H);
   const ok = nb.pages.every(
-    (p: Page) => BGS.includes(p?.bg) && Array.isArray(p.strokes) &&
+    (p: Page) => BGS.includes(p?.bg) && Array.isArray(p.strokes) && side(p.w) && side(p.h) &&
+      (p.pdf === undefined || (typeof p.pdf?.docId === "string" && !!p.pdf.docId && Number.isInteger(p.pdf.pageIndex) && p.pdf.pageIndex >= 0)) &&
       p.strokes.every((s) => (s?.tool === "pen" || s?.tool === "hl") && Array.isArray(s.pts) && s.pts.length >= 3),
   );
   if (!ok) return null;

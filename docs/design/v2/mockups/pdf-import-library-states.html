@@ -1,0 +1,772 @@
+<!doctype html>
+<html lang="th" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CEDT Notes v2.2 — Import PDF (Library &amp; States)</title>
+  <style>
+    :root {
+      --bg-app: #f7f8fa;
+      --bg-sidebar: #f1f2f5;
+      --surface: #ffffff;
+      --surface-hover: #eaecf0;
+      --paper-bg: #ffffff;
+      --paper-grid: #eceff4;
+
+      --text-primary: #14151a;
+      --text-secondary: #5c6270;
+      --text-tertiary: #8d94a3;
+      --border-subtle: rgba(20, 21, 26, 0.08);
+      --border-strong: rgba(20, 21, 26, 0.16);
+
+      --accent: #3b5bdb;
+      --accent-soft: rgba(59, 91, 219, 0.10);
+      --cta-bg: #14151a;
+      --cta-text: #ffffff;
+      --danger: #e03131;
+      --danger-soft: rgba(224, 49, 49, 0.10);
+
+      --sub-blue: #3b5bdb;
+      --sub-orange: #e8590c;
+      --sub-green: #099268;
+      --sub-pink: #c2255c;
+
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Helvetica Neue", "Noto Sans Thai", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 1180px;
+      background: #e9ecf1;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* ===== Top Frame: Library Landscape Mockup ===== */
+    .frame {
+      background: var(--bg-app);
+      border-radius: 18px;
+      border: 1px solid rgba(20, 21, 26, 0.10);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+      display: flex;
+      height: 540px;
+    }
+
+    .sidebar {
+      width: 224px;
+      flex-shrink: 0;
+      background: var(--bg-sidebar);
+      border-right: 1px solid var(--border-subtle);
+      padding: 16px 10px 14px;
+      display: flex;
+      flex-direction: column;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 4px 10px 16px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      display: grid;
+      place-items: center;
+    }
+    .side-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-tertiary);
+      padding: 6px 10px;
+      letter-spacing: 0.04em;
+    }
+    .side-item {
+      height: 44px;
+      padding: 0 10px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 13.5px;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+    .side-item.active {
+      background: var(--surface);
+      color: var(--text-primary);
+      font-weight: 600;
+      box-shadow: 0 1px 2px rgba(20, 21, 26, 0.06);
+    }
+    .side-item .count {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-tertiary);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; }
+    .side-foot {
+      margin-top: auto;
+      padding-top: 10px;
+      border-top: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-tertiary);
+      padding-left: 8px;
+    }
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      color: var(--text-secondary);
+    }
+
+    .lib-main {
+      flex: 1;
+      padding: 18px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+    .lib-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .lib-title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 21px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .lib-title small {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--text-tertiary);
+    }
+    .lib-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .import-btn {
+      height: 44px;
+      padding: 0 16px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      box-shadow: 0 1px 2px rgba(20, 21, 26, 0.04);
+      position: relative;
+    }
+    .import-btn.callout {
+      box-shadow: 0 0 0 3px rgba(59, 91, 219, 0.22);
+      border-color: var(--accent);
+    }
+    .cta-btn {
+      height: 44px;
+      padding: 0 18px;
+      border-radius: 999px;
+      background: var(--cta-bg);
+      color: var(--cta-text);
+      font-size: 13.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .section-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      letter-spacing: 0.04em;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .hint-pill {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+
+    /* Continue Strip */
+    .continue {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .continue-card {
+      background: var(--surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 8px rgba(20, 21, 26, 0.04);
+    }
+    .mini {
+      width: 58px;
+      height: 44px;
+      border-radius: 7px;
+      background: #fff;
+      border: 1px solid var(--border-subtle);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+    .mini.a4 { width: 42px; height: 54px; }
+    .continue-text { min-width: 0; flex: 1; }
+    .continue-text strong {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .meta {
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .page-tag {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 4px 9px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    /* Gallery Grid */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+    }
+    .card { display: flex; flex-direction: column; gap: 8px; }
+    .cover {
+      aspect-ratio: 1 / 1.12;
+      border-radius: 12px;
+      background: #eff1f5;
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 6px 16px rgba(20, 21, 26, 0.06);
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px;
+      overflow: hidden;
+    }
+    .cover.paper-a4 { background: #fff; padding: 0; }
+    .slide-sheet {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #ffffff;
+      border-radius: 6px;
+      border: 1px solid rgba(20, 21, 26, 0.09);
+      box-shadow: 0 2px 6px rgba(20, 21, 26, 0.08);
+      padding: 9px 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .slide-bar { height: 4px; width: 34%; border-radius: 2px; background: #e8590c; }
+    .slide-h { font-size: 10px; font-weight: 700; color: #14151a; line-height: 1.25; }
+    .slide-sub { font-size: 7.5px; color: #5c6270; font-family: var(--font-mono); }
+
+    .pdf-a4-sheet {
+      width: 100%;
+      height: 100%;
+      background: #fff;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .pdf-a4-sheet .line { height: 5px; border-radius: 3px; background: #e6e9f0; }
+    .pdf-a4-sheet .line.dark { background: #2d3343; height: 7px; width: 70%; }
+    .pdf-a4-sheet .box {
+      border: 1px solid #d7dce6;
+      border-radius: 5px;
+      padding: 6px;
+      font-family: var(--font-mono);
+      font-size: 8px;
+      color: #3b5bdb;
+      background: #f8f9fc;
+    }
+
+    .grid-sheet {
+      width: 100%;
+      height: 100%;
+      background-color: #fff;
+      background-image:
+        linear-gradient(to right, var(--paper-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--paper-grid) 1px, transparent 1px);
+      background-size: 14px 14px;
+      padding: 12px;
+    }
+
+    .count-tag {
+      position: absolute;
+      right: 8px;
+      bottom: 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(20, 21, 26, 0.78);
+      color: #fff;
+      backdrop-filter: blur(6px);
+    }
+    .count-tag.pdf {
+      background: rgba(59, 91, 219, 0.90);
+    }
+
+    .card-meta { display: flex; align-items: flex-start; justify-content: space-between; gap: 4px; }
+    .card-meta h3 {
+      font-size: 13px;
+      font-weight: 650;
+      line-height: 1.3;
+      color: var(--text-primary);
+    }
+    .card-meta .sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; display: flex; align-items: center; gap: 5px; }
+    .card-meta .time { font-size: 11px; color: var(--text-tertiary); }
+
+    /* ===== Bottom Row: 3 Key States ===== */
+    .states-row {
+      display: grid;
+      grid-template-columns: 1.05fr 1.1fr 0.85fr;
+      gap: 16px;
+    }
+    .state-card {
+      background: var(--surface);
+      border: 1px solid rgba(20, 21, 26, 0.10);
+      border-radius: 16px;
+      padding: 16px 18px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .state-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-tertiary);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .state-tag span {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .state-tag.err span {
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+
+    .dlg-title { font-size: 16px; font-weight: 700; }
+    .file-row {
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 9px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .file-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .file-size { font-family: var(--font-mono); font-size: 11.5px; color: var(--text-tertiary); flex-shrink: 0; }
+    .bar-track {
+      height: 7px;
+      border-radius: 999px;
+      background: #e6e8ef;
+      overflow: hidden;
+    }
+    .bar-fill {
+      width: 42%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .status-line { font-size: 12.5px; color: var(--text-secondary); }
+
+    .err-box {
+      background: var(--danger-soft);
+      color: var(--danger);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      font-weight: 550;
+      line-height: 1.45;
+    }
+    .err-list {
+      font-size: 11.5px;
+      color: var(--text-secondary);
+      line-height: 1.5;
+      padding-left: 14px;
+    }
+    .dlg-actions {
+      margin-top: auto;
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .btn-sec {
+      height: 44px;
+      padding: 0 15px;
+      border-radius: 12px;
+      background: var(--bg-app);
+      border: 1px solid var(--border-strong);
+      color: var(--text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+    }
+    .btn-pri {
+      height: 44px;
+      padding: 0 15px;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    /* Portrait + Dropzone preview */
+    .port-bar {
+      background: var(--bg-app);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .port-bar .b { font-size: 12.5px; font-weight: 700; display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+    .port-bar .acts { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .port-pill {
+      height: 40px;
+      padding: 0 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      white-space: nowrap;
+    }
+    .port-pill.sec { background: #fff; border: 1px solid var(--border-strong); }
+    .port-pill.pri { background: var(--cta-bg); color: #fff; }
+
+    .dropzone {
+      flex: 1;
+      border: 2px dashed var(--accent);
+      background: var(--accent-soft);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      padding: 12px;
+      text-align: center;
+    }
+    .dropzone strong { font-size: 13px; color: var(--accent); }
+    .dropzone span { font-size: 11.5px; color: var(--text-secondary); }
+  </style>
+</head>
+<body>
+  <!-- ===== 1. Library Landscape with Import PDF Button & PDF Cards ===== -->
+  <div class="frame">
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        </span>
+        CEDT Notes
+      </div>
+      <div class="side-label">รายวิชา</div>
+      <div class="side-item"><i class="dot" style="background: var(--text-secondary);"></i>สมุดทั้งหมด<span class="count">6</span></div>
+      <div class="side-item"><i class="dot" style="background: var(--sub-blue);"></i>Math II<span class="count">2</span></div>
+      <div class="side-item active"><i class="dot" style="background: var(--sub-orange);"></i>Signals &amp; Systems<span class="count">2</span></div>
+      <div class="side-item"><i class="dot" style="background: var(--sub-green);"></i>Discrete Math<span class="count">1</span></div>
+      <div class="side-item"><i class="dot" style="background: var(--sub-pink);"></i>CEDT Lab<span class="count">1</span></div>
+      <div class="side-foot">
+        <span>บันทึกบนเครื่อง · 68 หน้า</span>
+        <span class="icon-btn">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+        </span>
+      </div>
+    </aside>
+
+    <main class="lib-main">
+      <header class="lib-top">
+        <div class="lib-title">
+          <i class="dot" style="background: var(--sub-orange); width: 10px; height: 10px;"></i>
+          Signals &amp; Systems
+          <small>2 เล่ม · เรียงตามล่าสุด</small>
+        </div>
+        <div class="lib-actions">
+          <span class="import-btn callout">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+            นำเข้า PDF
+          </span>
+          <span class="cta-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>
+            สมุดใหม่
+          </span>
+        </div>
+      </header>
+
+      <section>
+        <div class="section-label">
+          <span>ทบทวนต่อล่าสุด</span>
+          <span class="hint-pill">1-Tap สร้างสมุดใหม่ · Secondary นำเข้า PDF (ผูกวิชาปัจจุบันอัตโนมัติ)</span>
+        </div>
+        <div class="continue">
+          <div class="continue-card">
+            <div class="mini">
+              <svg width="50" height="30" viewBox="0 0 50 30">
+                <rect x="1" y="1" width="48" height="28" rx="2" fill="#fff" stroke="#dfe3ec"/>
+                <rect x="5" y="5" width="16" height="2.5" rx="1" fill="#e8590c"/>
+                <rect x="5" y="10" width="28" height="2.5" rx="1" fill="#14151a"/>
+                <path d="M6 22 Q 16 14, 24 22 T 42 18" fill="none" stroke="#3b5bdb" stroke-width="1.6"/>
+              </svg>
+            </div>
+            <div class="continue-text">
+              <strong>Week05 Fourier Transform</strong>
+              <div class="meta"><i class="dot" style="background: var(--sub-orange);"></i>Signals &amp; Systems · แก้ไข 4 นาทีที่แล้ว</div>
+            </div>
+            <span class="page-tag">หน้า 4/24</span>
+          </div>
+          <div class="continue-card">
+            <div class="mini a4">
+              <svg width="36" height="48" viewBox="0 0 36 48">
+                <rect width="36" height="48" fill="#fff"/>
+                <path d="M0 12h36M0 24h36M0 36h36M12 0v48M24 0v48" stroke="#eceff4" stroke-width="1"/>
+                <path d="M6 16c6-3 14 2 22-1M7 28c8 2 12-4 20 0" fill="none" stroke="#181a20" stroke-width="1.4" stroke-linecap="round"/>
+              </svg>
+            </div>
+            <div class="continue-text">
+              <strong>Signals &amp; Systems · 29 พ.ย.</strong>
+              <div class="meta"><i class="dot" style="background: var(--sub-orange);"></i>Signals &amp; Systems · แก้ไข 2 ชั่วโมงที่แล้ว</div>
+            </div>
+            <span class="page-tag">หน้า 2/5</span>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="section-label"><span>สมุดในคลัง (ตัวอย่างการ์ด PDF 16:9, PDF A4 และสมุดจดปกติ)</span></div>
+        <div class="grid">
+          <!-- Card 1: 16:9 Slide PDF -->
+          <div class="card">
+            <div class="cover">
+              <div class="slide-sheet">
+                <div class="slide-bar"></div>
+                <div>
+                  <div class="slide-h">Lecture 05: Fourier Transform</div>
+                  <div class="slide-sub">X(jω) = ∫ x(t)e^(-jωt) dt</div>
+                </div>
+                <svg width="100%" height="26" viewBox="0 0 140 26">
+                  <line x1="6" y1="22" x2="134" y2="22" stroke="#cbd2e1" stroke-width="1"/>
+                  <path d="M12 22 L38 22 L52 6 L70 22 L88 6 L102 22 L128 22" fill="none" stroke="#3b5bdb" stroke-width="1.6"/>
+                  <path d="M48 10 C55 8 82 8 92 10" fill="none" stroke="#ffe066" stroke-width="5" opacity="0.65"/>
+                </svg>
+              </div>
+              <span class="count-tag pdf">PDF · 24 หน้า</span>
+            </div>
+            <div class="card-meta">
+              <div>
+                <h3>Week05 Fourier Transform</h3>
+                <div class="sub"><i class="dot" style="background: var(--sub-orange);"></i>Signals &amp; Systems</div>
+                <div class="time">แก้ไข 4 นาทีที่แล้ว</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2: A4 Sheet PDF -->
+          <div class="card">
+            <div class="cover paper-a4">
+              <div class="pdf-a4-sheet">
+                <div class="line dark"></div>
+                <div class="line" style="width: 90%;"></div>
+                <div class="line" style="width: 78%;"></div>
+                <div class="box">∫∫_D (x² + y²) dA = ?</div>
+                <div class="line" style="width: 85%;"></div>
+                <svg width="100%" height="36" viewBox="0 0 120 36">
+                  <path d="M8 12 C28 6, 46 22, 68 14 C86 8, 98 18, 112 12" fill="none" stroke="#e03131" stroke-width="1.8" stroke-linecap="round"/>
+                  <path d="M10 26 L56 26" stroke="#3b5bdb" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <span class="count-tag pdf">PDF · 12 หน้า</span>
+            </div>
+            <div class="card-meta">
+              <div>
+                <h3>MathII Midterm 67</h3>
+                <div class="sub"><i class="dot" style="background: var(--sub-blue);"></i>Math II</div>
+                <div class="time">แก้ไข เมื่อวานนี้</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3: Regular Grid Notebook -->
+          <div class="card">
+            <div class="cover paper-a4">
+              <div class="grid-sheet">
+                <svg width="100%" height="100%" viewBox="0 0 120 120">
+                  <path d="M12 24 C32 20, 48 26, 76 22" fill="none" stroke="#181a20" stroke-width="2" stroke-linecap="round"/>
+                  <path d="M12 44 C40 42, 64 46, 98 42" fill="none" stroke="#3b5bdb" stroke-width="1.8" stroke-linecap="round"/>
+                  <rect x="14" y="62" width="44" height="24" rx="4" fill="none" stroke="#181a20" stroke-width="1.5"/>
+                  <path d="M58 74 L92 74" stroke="#181a20" stroke-width="1.5"/>
+                </svg>
+              </div>
+              <span class="count-tag">5 หน้า</span>
+            </div>
+            <div class="card-meta">
+              <div>
+                <h3>Signals &amp; Systems · 29 พ.ย.</h3>
+                <div class="sub"><i class="dot" style="background: var(--sub-orange);"></i>Signals &amp; Systems</div>
+                <div class="time">แก้ไข 2 ชั่วโมงที่แล้ว</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4: Regular Note -->
+          <div class="card">
+            <div class="cover paper-a4">
+              <div class="grid-sheet">
+                <svg width="100%" height="100%" viewBox="0 0 120 120">
+                  <path d="M14 26 L88 26" stroke="#ffe066" stroke-width="7" opacity="0.55" stroke-linecap="round"/>
+                  <path d="M14 26 C38 24, 62 28, 86 25" fill="none" stroke="#181a20" stroke-width="1.8" stroke-linecap="round"/>
+                  <path d="M14 50 C42 46, 70 54, 102 48" fill="none" stroke="#099268" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+              </div>
+              <span class="count-tag">8 หน้า</span>
+            </div>
+            <div class="card-meta">
+              <div>
+                <h3>Lab 03 Op-Amp Notes</h3>
+                <div class="sub"><i class="dot" style="background: var(--sub-pink);"></i>CEDT Lab</div>
+                <div class="time">แก้ไข 3 วันที่แล้ว</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===== 2. Bottom Strip: Import Progress, Error Dialog, Portrait & Drag-Drop ===== -->
+  <div class="states-row">
+    <!-- State A: Progress Dialog -->
+    <section class="state-card">
+      <div class="state-tag"><span>State 1</span> Progress Dialog (กำลังนำเข้า)</div>
+      <div class="dlg-title">กำลังนำเข้า PDF</div>
+      <div class="file-row">
+        <span class="file-name">Week05_Fourier_Transform.pdf</span>
+        <span class="file-size">8.4 MB</span>
+      </div>
+      <div class="bar-track"><div class="bar-fill"></div></div>
+      <div class="status-line">กำลังอ่านโครงสร้างหน้า 18 / 48... (แคชเฉพาะหน้าปก, หน้าอื่นโหลดแบบ Lazy)</div>
+      <div class="dlg-actions">
+        <span class="btn-sec">ยกเลิก</span>
+      </div>
+    </section>
+
+    <!-- State B: Error Dialog -->
+    <section class="state-card">
+      <div class="state-tag err"><span>State 2</span> Error Dialog (ตรวจไฟล์/เพดาน/พื้นที่)</div>
+      <div class="dlg-title">นำเข้า PDF ไม่สำเร็จ</div>
+      <div class="err-box">ไฟล์ PDF นี้ติดรหัสผ่าน — กรุณาปลดล็อกรหัสผ่านก่อนนำเข้า</div>
+      <ul class="err-list">
+        <li>เพดาน: ≤ <strong>50 MB</strong> และ ≤ <strong>150 หน้า</strong> · ตรวจ magic bytes <code>%PDF-</code></li>
+        <li>พื้นที่เต็ม (<code>QuotaExceededError</code>) หรือกดยกเลิก → Rollback ลบข้อมูลค้างทั้งหมด</li>
+      </ul>
+      <div class="dlg-actions">
+        <span class="btn-sec">ปิด</span>
+        <span class="btn-pri">เลือกไฟล์อื่น</span>
+      </div>
+    </section>
+
+    <!-- State C: Portrait Bar + Drag & Drop -->
+    <section class="state-card">
+      <div class="state-tag"><span>State 3</span> Portrait (&lt;900px) &amp; Drag-Drop</div>
+      <div class="port-bar">
+        <span class="b">
+          <span class="brand-mark" style="width:24px;height:24px;border-radius:6px;font-size:11px;">✎</span>
+          CEDT Notes
+        </span>
+        <span class="acts">
+          <span class="port-pill sec">↑ PDF</span>
+          <span class="port-pill pri">+ สมุดใหม่</span>
+        </span>
+      </div>
+      <div class="dropzone">
+        <strong>วางไฟล์ PDF เพื่อนำเข้า</strong>
+        <span>รองรับลากวางจาก Files (Split View) หรือ macOS · นำเข้าทีละ 1 ไฟล์</span>
+      </div>
+    </section>
+  </div>
+</body>
+</html>

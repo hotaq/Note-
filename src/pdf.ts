@@ -1,8 +1,9 @@
-// Minimal PDF writer: one full-page JPEG per A4 page (no dependency). Checked by tests/pdf.test.ts
+// Minimal PDF writer: one full-page JPEG per page (no dependency). Checked by tests/pdf.test.ts
 // ponytail: pages are raster (2× ≈ 190 dpi); write vector paths if print quality ever matters
 export const A4_PT = [595.28, 841.89];
 
-export function jpegPdf(pages: { jpeg: Uint8Array; width: number; height: number }[]): Uint8Array<ArrayBuffer> {
+// pt: page size in points (default A4 portrait; imported PDF pages keep their own shape)
+export function jpegPdf(pages: { jpeg: Uint8Array; width: number; height: number; pt?: number[] }[]): Uint8Array<ArrayBuffer> {
   const enc = new TextEncoder(), parts: Uint8Array[] = [], offsets: number[] = [];
   let size = 0;
   const push = (d: string | Uint8Array) => {
@@ -16,12 +17,12 @@ export function jpegPdf(pages: { jpeg: Uint8Array; width: number; height: number
     if (stream) push(stream), push("\nendstream");
     push("\nendobj\n");
   };
-  const [W, H] = A4_PT, kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
+  const kids = pages.map((_, i) => `${3 + i * 3} 0 R`).join(" ");
   push("%PDF-1.4\n%âãÏÓ\n");
   obj(1, "<< /Type /Catalog /Pages 2 0 R >>");
   obj(2, `<< /Type /Pages /Kids [${kids}] /Count ${pages.length} >>`);
   pages.forEach((p, i) => {
-    const page = 3 + i * 3, img = page + 1, content = page + 2;
+    const page = 3 + i * 3, img = page + 1, content = page + 2, [W, H] = (p.pt ?? A4_PT).map((v) => +v.toFixed(2));
     const draw = enc.encode(`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`);
     obj(page, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${img} 0 R >> >> /Contents ${content} 0 R >>`);
     obj(img, `<< /Type /XObject /Subtype /Image /Width ${p.width} /Height ${p.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${p.jpeg.length} >>\nstream`, p.jpeg);

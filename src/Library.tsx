@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import type { Notebook, Subject } from "./ink";
 import { Icon, Thumb } from "./Editor";
 
@@ -11,6 +11,22 @@ function ago(t: number) {
   return "เมื่อสักครู่";
 }
 
+// Native file picker (iPad: Files, Mac: Open dialog). The real <input> covers the button, so a tap opens it directly;
+// cancelling the picker fires nothing (no error, AC-PDF-IMP-07)
+export function PickPdf({ className, label, onFile, children }: { className: string; label?: string; onFile: (files: File[]) => void; children: ReactNode }) {
+  return (
+    <span className={`${className} pick`}>
+      {children}
+      <input type="file" accept="application/pdf,.pdf" aria-label={label}
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = ""; // the same file can be picked again
+          if (files.length) onFile(files);
+        }} />
+    </span>
+  );
+}
+
 type Props = {
   subjects: Subject[];
   notebooks: Notebook[];
@@ -20,6 +36,7 @@ type Props = {
   toggleTheme: () => void;
   onOpen: (id: string) => void;
   onNewNotebook: () => void;
+  onImport: (files: File[]) => void;
   onEditNotebook: (nb: Notebook) => void;
   onExportNotebook: (nb: Notebook) => void;
   onDeleteNotebook: (nb: Notebook) => void;
@@ -30,6 +47,7 @@ type Props = {
 
 export default function Library(p: Props) {
   const [menu, setMenu] = useState<string | null>(null); // notebook id whose ⋯ menu is open
+  const [drop, setDrop] = useState(false); // a file is dragged over the library
   useEffect(() => {
     const close = (e: PointerEvent) => !(e.target as Element).closest("[data-pop]") && setMenu(null);
     window.addEventListener("pointerdown", close, true);
@@ -56,6 +74,8 @@ export default function Library(p: Props) {
     </>
   );
   const newBtn = <button className="cta-btn" onClick={p.onNewNotebook}><Icon name="plus" />สมุดใหม่</button>;
+  const importBtn = <PickPdf className="import-btn" label="นำเข้าไฟล์ PDF" onFile={p.onImport}><Icon name="import" /><span className="only-land">นำเข้า</span>PDF</PickPdf>;
+  const files = (e: DragEvent) => e.dataTransfer.types.includes("Files");
   const brand = <div className="brand"><span className="logo"><Icon name="pencil" /></span>CEDT Notes</div>;
   const meta = (n: Notebook) => {
     const s = subjectOf(n);
@@ -78,13 +98,18 @@ export default function Library(p: Props) {
         <div className="side-foot"><span>บันทึกบนเครื่อง · {totalPages} หน้า</span>{themeBtn}</div>
       </aside>
 
-      <div className="lib-main">
+      <div className="lib-main"
+        onDragOver={(e) => files(e) && (e.preventDefault(), setDrop(true))}
+        onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setDrop(false)}
+        onDrop={(e) => files(e) && (e.preventDefault(), setDrop(false), p.onImport([...e.dataTransfer.files]))}>
+        {drop && <div className="drop-zone">วางไฟล์ PDF เพื่อนำเข้า</div>}
         <header className="lib-top">
           <span className="only-port">{brand}</span>
           <h1 className="only-land">{current.id !== "all" && dot(current.color)}{current.name}<small>{visible.length} เล่ม · เรียงตามล่าสุด</small></h1>
           <div className="lib-actions">
             <span className="only-land">{subjectActions}</span>
             <span className="only-port">{themeBtn}</span>
+            {importBtn}
             {newBtn}
           </div>
         </header>
@@ -119,7 +144,9 @@ export default function Library(p: Props) {
                   <li key={n.id} className="card" onClick={() => p.onOpen(n.id)}>
                     <button className="cover" aria-label={`เปิดสมุด ${n.title}`}>
                       <Thumb page={n.pages[0]} ver={`${n.updatedAt}-${p.theme}`} width={240} />
-                      <span className="count-tag mono">{n.pages.length} หน้า</span>
+                      {n.pages.some((pg) => pg.pdf)
+                        ? <span className="count-tag pdf mono">PDF · {n.pages.length} หน้า</span>
+                        : <span className="count-tag mono">{n.pages.length} หน้า</span>}
                     </button>
                     <div className="card-meta">
                       <div className="card-text"><h3>{n.title}</h3>{meta(n)}</div>
@@ -143,7 +170,10 @@ export default function Library(p: Props) {
           <div className="empty">
             <span className="empty-icon"><Icon name="book" /></span>
             <p>{current.id === "all" ? "ยังไม่มีสมุดโน้ต" : "ยังไม่มีสมุดโน้ตในวิชานี้"}</p>
-            <button className="cta-btn" onClick={p.onNewNotebook}><Icon name="plus" />สร้างสมุดเล่มแรก</button>
+            <div className="empty-actions">
+              {importBtn}
+              <button className="cta-btn" onClick={p.onNewNotebook}><Icon name="plus" />สร้างสมุดเล่มแรก</button>
+            </div>
           </div>
         )}
       </div>

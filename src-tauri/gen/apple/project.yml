@@ -2,7 +2,7 @@ name: tauri-ipad
 options:
   bundleIdPrefix: com.goffuytt.tauriipad
   deploymentTarget:
-    iOS: 15.0
+    iOS: 18.0
 fileGroups: [../../src]
 configs:
   debug: debug

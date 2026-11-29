@@ -14,7 +14,8 @@
       {
         "title": "CEDT Notes",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "dragDropEnabled": false
       }
     ],
     "security": {
@@ -32,7 +33,7 @@
       "icons/icon.ico"
     ],
     "iOS": {
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "18.0"
     }
   }
 }
