@@ -318,7 +318,7 @@ export default function App() {
   return (
     <>
       {open ? (
-        <Editor key={open.id} nb={open} subject={subjects.find((s) => s.id === open.subjectId)} theme={theme} toggleTheme={toggleTheme}
+        <Editor key={open.id} nb={open} theme={theme} toggleTheme={toggleTheme}
           save={db.saveNotebook} stash={db.stashPending}
           onBack={() => { setOpenId(null); setData({ subjects, notebooks: [...notebooks] }); }}
           onRename={() => setModal({ kind: "notebook", nb: open })}

@@ -63,13 +63,13 @@ try {
   };
   const cards = () => evaluate("[...document.querySelectorAll('.card h3')].map((h) => h.textContent)");
   const openNb = (title) => clickText(".card h3", title);
-  const back = () => clickText(".topbar .ghost-btn", "ไลบรารี");
+  const back = async () => { await click("กลับไปไลบรารี"); await sleep(250); };
   const saveBtnDisabled = () => evaluate("document.querySelector('dialog .primary-btn').disabled");
   const click = (label) => evaluate(`document.querySelector('[aria-label="${label}"]').click()`);
   // paper → screen mapping (mirrors fitView in App.tsx)
   const geo = () => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect();
-    const land = r.width >= 900, top = land ? 82 : 16;
-    const fit = land ? Math.min(r.width * 0.88 / 794, (r.height - top - 16) / 1123) : (r.width - 32) / 794;
+    const land = r.width >= 900, top = 16;
+    const fit = (land ? Math.min(860, r.width - 48) : r.width - 32) / 794;
     return { left: r.left + (r.width - 794 * fit) / 2, top: r.top + top, fit }; })()`);
   const pen = async (pts, g) => {
     const at = ([x, y]) => ({ x: g.left + x * g.fit, y: g.top + y * g.fit });
@@ -91,10 +91,10 @@ try {
     await pen(range(30, (t) => [110 + t * 240, 360, 0.2]), g);
     await pen(range(30, (t) => [110 + t * 240, 400, 0.9]), g);
     // axes + blue sine (signal)
-    await pen([[120, 720, 0.6], [680, 720, 0.6]], g);
-    await pen([[150, 560, 0.6], [150, 880, 0.6]], g);
+    await pen([[120, 530, 0.6], [680, 530, 0.6]], g);
+    await pen([[150, 450, 0.6], [150, 610, 0.6]], g);
     await click("สีน้ำเงิน");
-    await pen(range(80, (t) => [150 + t * 520, 720 - 110 * Math.sin(t * Math.PI * 4) * Math.exp(-t * 1.2), 0.5 + 0.4 * t]), g);
+    await pen(range(80, (t) => [150 + t * 520, 530 - 70 * Math.sin(t * Math.PI * 4) * Math.exp(-t * 1.2), 0.5 + 0.4 * t]), g);
     // red box around a line
     await click("สีแดง");
     const corners = [[95, 200], [650, 200], [650, 250], [95, 250], [95, 200]];
@@ -112,6 +112,9 @@ try {
   await size(1180, 820);
   await reload();
   check("first run shows empty library", (await evaluate("document.querySelector('.empty')?.textContent ?? ''")).includes("ยังไม่มีสมุดโน้ต"));
+  check("AC-LIB-06 no continue row without notebooks", !(await evaluate("document.querySelector('.continue')")));
+  const tok = (names) => evaluate(`(() => { const cs = getComputedStyle(document.documentElement); return ${JSON.stringify(names)}.map((n) => cs.getPropertyValue(n).trim().toLowerCase()).join("|"); })()`);
+  check("AC-THM-02 light tokens", (await tok(["--bg-app", "--color-accent", "--cta-bg"])) === "#f7f8fa|#3b5bdb|#14151a", await tok(["--bg-app", "--color-accent", "--cta-bg"]));
 
   // Migration: a PR #1 localStorage notebook moves into IndexedDB with its subject, strokes intact
   await evaluate(`localStorage.setItem("cedt-notes:v1:sample", JSON.stringify({ v: 1, title: "สมุดตัวอย่าง", subject: "Math II", current: 0,
@@ -125,14 +128,14 @@ try {
   await back();
 
   // AC-LIB-01/02: create subjects; blank names are rejected
-  await clickText(".add-subject", "เพิ่มวิชา");
+  await clickText(".add-subject", "เพิ่มรายวิชา");
   check("subject save disabled when empty", await saveBtnDisabled());
   await typeInto("dialog input", "   ");
   check("subject save disabled for spaces", await saveBtnDisabled());
   await typeInto("dialog input", "Signals & Systems");
   await click("ส้ม");
   await clickText("dialog .primary-btn", "บันทึก");
-  await clickText(".add-subject", "เพิ่มวิชา");
+  await clickText(".add-subject", "เพิ่มรายวิชา");
   await typeInto("dialog input", "Discrete Math");
   await click("เขียว");
   await clickText("dialog .primary-btn", "บันทึก");
@@ -140,13 +143,17 @@ try {
 
   // AC-LIB-04: new notebook in the selected subject with grid paper → opens the editor
   await clickText(".side-item", "Math II");
-  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  await clickText(".lib-top .cta-btn", "สมุดใหม่");
   check("notebook save disabled when empty", await saveBtnDisabled());
   await typeInto("dialog input", "Week 05: Double Integrals");
   check("default subject = filtered subject", (await evaluate("document.querySelector('dialog select').selectedOptions[0].textContent")) === "Math II");
   await clickText("dialog .primary-btn", "สร้างสมุด");
   check("new notebook opens editor", (await strokes()) === 0);
-  check("editor shows title + subject", (await evaluate("document.querySelector('.topbar').textContent")).includes("Week 05: Double IntegralsMath II"));
+  check("editor shows title", (await evaluate("document.querySelector('.nb-title').textContent")) === "Week 05: Double Integrals");
+  check("AC-EDT-07 one top row in landscape (≤ 64px), capsule inside it", await evaluate(`(() => { const t = document.querySelector(".topbar").getBoundingClientRect(), c = document.querySelector(".toolbar").getBoundingClientRect();
+    return t.height <= 64 && c.top >= t.top && c.bottom <= t.bottom; })()`));
+  check("AC-EDT-09 zoom + pages in one bottom capsule, above the paper stage", await evaluate(`(() => { const d = document.querySelector(".dock"), s = document.querySelector(".stage").getBoundingClientRect();
+    return !!d.querySelector('[aria-label="รีเซ็ตซูม"]') && !!d.querySelector('[aria-label="เพิ่มหน้าใหม่"]') && d.getBoundingClientRect().top >= s.bottom; })()`));
   await drawDemo();
   const drawn = await strokes();
   check("pen strokes drawn", drawn === 10, `(strokes=${drawn})`);
@@ -186,7 +193,7 @@ try {
 
   // AC-SAV-01: saved within 1.5s and survives reload
   await sleep(1200);
-  check("save pill = saved", (await evaluate("document.querySelector('.save-pill').textContent")) === "บันทึกแล้ว");
+  check("quiet saved tick (aria-label บันทึกแล้ว)", (await evaluate("document.querySelector('.save-pill.saved')?.getAttribute('aria-label')")) === "บันทึกแล้ว");
   await reload();
   await openNb("Week 05");
   check("strokes persist after reload (IndexedDB)", (await strokes()) === drawn);
@@ -228,7 +235,7 @@ try {
 
   // More notebooks for the library view
   await clickText(".side-item", "Signals & Systems");
-  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  await clickText(".lib-top .cta-btn", "สมุดใหม่");
   await typeInto("dialog input", "Fourier Series");
   await clickText("dialog .primary-btn", "สร้างสมุด");
   let g2 = await geo();
@@ -238,7 +245,7 @@ try {
   await pen(cursive(120, 120, 320), g2);
   await back();
   await clickText(".side-item", "Math II");
-  await clickText(".lib-top .primary-btn", "สมุดใหม่");
+  await clickText(".lib-top .cta-btn", "สมุดใหม่");
   await typeInto("dialog input", "Midterm review");
   await clickText("dialog [role=radio]", "เส้นบรรทัด");
   await clickText("dialog .primary-btn", "สร้างสมุด");
@@ -255,6 +262,10 @@ try {
 
   // AC-LIB-05: filter + card info
   check("Math II shows 3 notebooks", (await cards()).length === 3);
+  check("AC-LIB-06 continue row: 2 most recent with page tag", await evaluate(`(() => { const c = [...document.querySelectorAll(".continue-card")];
+    return c.length === 2 && c.every((e) => /หน้า \\d+\\/\\d+/.test(e.querySelector(".page-tag").textContent)); })()`));
+  check("AC-LIB-06 borderless cards with page badge; sidebar shows pages on device", await evaluate(`(() => !document.querySelector(".spine") &&
+    [...document.querySelectorAll(".card .count-tag")].length === 3 && /บันทึกบนเครื่อง · \\d+ หน้า/.test(document.querySelector(".side-foot").textContent))()`));
   check("card shows pages + edited time", /2 หน้า.*แก้ไข/.test(await evaluate("[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Week 05')).textContent")));
   await clickText(".side-item", "Discrete Math");
   check("empty state for subject without notebooks", (await evaluate("document.querySelector('.empty').textContent")).includes("ยังไม่มีสมุดโน้ตในวิชานี้"));
@@ -285,7 +296,7 @@ try {
   check("library persists after reload", JSON.stringify((await cards()).sort()) === JSON.stringify(["Week 05: Double Integrals & Polar", "สมุดตัวอย่าง", "โจทย์ทบทวน Midterm — Partial Derivatives"].sort()));
 
   // Signals again (with a notebook) for the screenshots
-  await clickText(".add-subject", "เพิ่มวิชา");
+  await clickText(".add-subject", "เพิ่มรายวิชา");
   await typeInto("dialog input", "Signals & Systems");
   await click("ส้ม");
   await clickText("dialog .primary-btn", "บันทึก");
@@ -305,10 +316,13 @@ try {
   await click("สลับเป็นธีมมืด");
   await sleep(300);
   await shot("library-portrait-dark.png");
+  check("AC-THM-02 Obsidian dark tokens", (await tok(["--bg-app", "--paper-bg", "--color-accent"])) === "#0f1116|#171a21|#748ffc", await tok(["--bg-app", "--paper-bg", "--color-accent"]));
   await click("สลับเป็นธีมสว่าง");
   await openNb("Week 05");
   await click("หน้าก่อนหน้า").catch(() => {});
   await shot("editor-portrait.png");
+  check("AC-EDT-07 portrait: slim bar + tool strip on top", await evaluate(`(() => { const l = document.querySelector(".tb-left").getBoundingClientRect(), t = document.querySelector(".toolbar").getBoundingClientRect();
+    return t.top >= l.bottom - 1 && t.bottom < window.innerHeight / 3; })()`));
   await click("เมนูเพิ่มเติม");
   await sleep(200);
   await shot("editor-portrait-menu.png");
@@ -330,7 +344,8 @@ try {
   };
   const pageCount = (buf) => (buf.toString("latin1").match(/\/Type \/Page /g) ?? []).length;
   await size(1180, 820);
-  await clickText(".topbar .ghost-btn", "PDF");
+  await click("ส่งออก PDF");
+  await sleep(250);
   check("export dialog: defaults", (await evaluate("[...document.querySelectorAll('dialog [aria-checked=true]')].map((b) => b.textContent.trim()).join('|')")) ===
     "ทั้งสมุด (2 หน้า)|รวมเส้นบรรทัด/ตารางกริด|ส่งออกเป็นกระดาษขาวเสมอ");
   check("export dialog: file name from subject + title", (await evaluate("document.querySelector('dialog input').value")) === "Math_II_Week_05_Double_Integrals_&_Polar.pdf");
@@ -380,6 +395,7 @@ try {
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);
+  try { writeFileSync(join(OUT, "smoke-failure.png"), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64")); } catch {}
 } finally {
   console.log(results.join("\n"));
   chrome.kill();

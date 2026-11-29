@@ -43,9 +43,10 @@ export default function Library(p: Props) {
   const editable = p.subjects.find((s) => s.id === current.id);
   const visible = p.notebooks.filter((n) => current.id === "all" || subjectOf(n).id === current.id).sort((a, b) => b.updatedAt - a.updatedAt);
   const dot = (color: string) => <i className="dot" style={{ background: color ? `var(--subject-${color})` : "var(--text-secondary)" }} />;
-  const themeBtn = (label: boolean) => (
-    <button className="ghost-btn" onClick={p.toggleTheme} aria-label={p.theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}>
-      <Icon name={p.theme === "dark" ? "sun" : "moon"} />{label && (p.theme === "dark" ? "โหมดสว่าง" : "โหมดมืด")}
+  const totalPages = p.notebooks.reduce((sum, n) => sum + n.pages.length, 0);
+  const themeBtn = (
+    <button className="icon-btn" onClick={p.toggleTheme} aria-label={p.theme === "dark" ? "สลับเป็นธีมสว่าง" : "สลับเป็นธีมมืด"}>
+      <Icon name={p.theme === "dark" ? "sun" : "moon"} />
     </button>
   );
   const subjectActions = editable && (
@@ -54,30 +55,36 @@ export default function Library(p: Props) {
       <button className="icon-btn danger" aria-label={`ลบวิชา ${editable.name}`} onClick={() => p.onDeleteSubject(editable)}><Icon name="trash" /></button>
     </>
   );
-  const newBtn = <button className="primary-btn" onClick={p.onNewNotebook}><Icon name="plus" />สมุดใหม่</button>;
+  const newBtn = <button className="cta-btn" onClick={p.onNewNotebook}><Icon name="plus" />สมุดใหม่</button>;
+  const brand = <div className="brand"><span className="logo"><Icon name="pencil" /></span>CEDT Notes</div>;
+  const meta = (n: Notebook) => {
+    const s = subjectOf(n);
+    return <p className="meta"><span className="subj">{dot(s.color)}{s.name}</span><span>· แก้ไข {ago(n.updatedAt)}</span></p>;
+  };
 
   return (
     <div className="library">
       <aside className="sidebar only-land">
-        <div className="brand"><span className="logo"><Icon name="pen" /></span>CEDT Notes</div>
+        {brand}
         <nav className="side-list" aria-label="รายวิชา">
+          <p className="side-label">รายวิชา</p>
           {filters.map((f) => (
             <button key={f.id} className="side-item" aria-pressed={current.id === f.id} onClick={() => p.setFilter(f.id)}>
               {dot(f.color)}<span className="name">{f.name}</span><span className="count mono">{count(f.id)}</span>
             </button>
           ))}
+          <button className="side-item add-subject" onClick={p.onNewSubject}><Icon name="plus" />เพิ่มรายวิชา</button>
         </nav>
-        <button className="secondary-btn add-subject" onClick={p.onNewSubject}><Icon name="plus" />เพิ่มวิชา</button>
-        <div className="side-foot">{themeBtn(true)}</div>
+        <div className="side-foot"><span>บันทึกบนเครื่อง · {totalPages} หน้า</span>{themeBtn}</div>
       </aside>
 
       <div className="lib-main">
         <header className="lib-top">
-          <div className="brand only-port"><span className="logo"><Icon name="pen" /></span>CEDT Notes</div>
-          <h1 className="only-land">{current.id !== "all" && dot(current.color)}{current.name}<span className="badge">{visible.length} สมุด</span></h1>
+          <span className="only-port">{brand}</span>
+          <h1 className="only-land">{current.id !== "all" && dot(current.color)}{current.name}<small>{visible.length} เล่ม · เรียงตามล่าสุด</small></h1>
           <div className="lib-actions">
             <span className="only-land">{subjectActions}</span>
-            <span className="only-port">{themeBtn(false)}</span>
+            <span className="only-port">{themeBtn}</span>
             {newBtn}
           </div>
         </header>
@@ -88,47 +95,55 @@ export default function Library(p: Props) {
             </button>
           ))}
           <button className="chip add" onClick={p.onNewSubject}>+ วิชา</button>
+          {subjectActions}
         </nav>
-        <div className="section-head only-port">
-          <h2>{current.id === "all" ? "ทั้งหมด" : current.name} · {visible.length} สมุด</h2>
-          <span>{subjectActions}</span>
-        </div>
 
         {visible.length ? (
-          <ul className="grid">
-            {visible.map((n) => {
-              const s = subjectOf(n);
-              return (
-                <li key={n.id} className="card" onClick={() => p.onOpen(n.id)}>
-                  <button className="cover" aria-label={`เปิดสมุด ${n.title}`}>
-                    <i className="spine" style={{ background: `var(--subject-${s.color})` }} />
-                    <Thumb page={n.pages[0]} ver={`${n.updatedAt}-${p.theme}`} width={240} />
+          <>
+            <section aria-label="ทบทวนต่อล่าสุด">
+              <h2 className="section-label">ทบทวนต่อล่าสุด</h2>
+              <div className="continue">
+                {visible.slice(0, 2).map((n) => (
+                  <button key={n.id} className="continue-card" onClick={() => p.onOpen(n.id)} aria-label={`ทบทวนต่อ ${n.title} หน้า ${n.current + 1}`}>
+                    <span className="mini"><Thumb page={n.pages[n.current]} ver={`${n.updatedAt}-${p.theme}`} width={54} /></span>
+                    <span className="continue-text"><strong>{n.title}</strong>{meta(n)}</span>
+                    <span className="page-tag mono">หน้า {n.current + 1}/{n.pages.length}</span>
                   </button>
-                  <div className="card-meta">
-                    <div className="card-text">
-                      <h3>{n.title}</h3>
-                      <p><span className="subj">{dot(s.color)}{s.name}</span><span>{n.pages.length} หน้า</span><span>แก้ไข {ago(n.updatedAt)}</span></p>
+                ))}
+              </div>
+            </section>
+            <section aria-label="สมุดในคลัง">
+              <h2 className="section-label">สมุดในคลัง</h2>
+              <ul className="grid">
+                {visible.map((n) => (
+                  <li key={n.id} className="card" onClick={() => p.onOpen(n.id)}>
+                    <button className="cover" aria-label={`เปิดสมุด ${n.title}`}>
+                      <Thumb page={n.pages[0]} ver={`${n.updatedAt}-${p.theme}`} width={240} />
+                      <span className="count-tag mono">{n.pages.length} หน้า</span>
+                    </button>
+                    <div className="card-meta">
+                      <div className="card-text"><h3>{n.title}</h3>{meta(n)}</div>
+                      <span className="anchor" data-pop onClick={(e) => e.stopPropagation()}>
+                        <button className="icon-btn" aria-label={`เมนูสมุด ${n.title}`} onClick={() => setMenu(menu === n.id ? null : n.id)}><Icon name="more" /></button>
+                        {menu === n.id && (
+                          <div className="popover menu right up" role="menu">
+                            <button className="menu-item" onClick={() => { setMenu(null); p.onEditNotebook(n); }}>เปลี่ยนชื่อ / ย้ายวิชา</button>
+                            <button className="menu-item" onClick={() => { setMenu(null); p.onExportNotebook(n); }}>ส่งออก PDF</button>
+                            <button className="menu-item danger" onClick={() => { setMenu(null); p.onDeleteNotebook(n); }}>ลบสมุด</button>
+                          </div>
+                        )}
+                      </span>
                     </div>
-                    <span className="anchor" data-pop onClick={(e) => e.stopPropagation()}>
-                      <button className="icon-btn" aria-label={`เมนูสมุด ${n.title}`} onClick={() => setMenu(menu === n.id ? null : n.id)}><Icon name="more" /></button>
-                      {menu === n.id && (
-                        <div className="popover menu right up" role="menu">
-                          <button className="menu-item" onClick={() => { setMenu(null); p.onEditNotebook(n); }}>เปลี่ยนชื่อ / ย้ายวิชา</button>
-                          <button className="menu-item" onClick={() => { setMenu(null); p.onExportNotebook(n); }}>ส่งออก PDF</button>
-                          <button className="menu-item danger" onClick={() => { setMenu(null); p.onDeleteNotebook(n); }}>ลบสมุด</button>
-                        </div>
-                      )}
-                    </span>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </>
         ) : (
           <div className="empty">
             <span className="empty-icon"><Icon name="book" /></span>
             <p>{current.id === "all" ? "ยังไม่มีสมุดโน้ต" : "ยังไม่มีสมุดโน้ตในวิชานี้"}</p>
-            <button className="primary-btn" onClick={p.onNewNotebook}><Icon name="plus" />สร้างสมุดเล่มแรก</button>
+            <button className="cta-btn" onClick={p.onNewNotebook}><Icon name="plus" />สร้างสมุดเล่มแรก</button>
           </div>
         )}
       </div>

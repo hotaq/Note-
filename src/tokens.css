@@ -1,63 +1,69 @@
-/* Design tokens — copied from docs/design/design-system.md §2 */
+/* Design tokens v2 "Ink Canvas" — copied from docs/design/design-system.md §2 */
 :root, [data-theme="light"] { /* [data-theme="light"] lets a subtree (PDF export) use light colors in dark mode */
-  /* ===== Brand & Accent ===== */
-  --color-accent: #2563eb;           /* Primary Blue */
-  --color-accent-hover: #1d4ed8;
-  --color-accent-soft: rgba(37, 99, 235, 0.12);
+  /* ===== Brand, Accent & Primary CTA (Ink Canvas Light) ===== */
+  --color-accent: #3b5bdb;                 /* Deep Indigo */
+  --color-accent-hover: #364fc7;
+  --color-accent-soft: rgba(59, 91, 219, 0.10);
   --color-accent-contrast: #ffffff;
+
+  --cta-bg: #14151a;                       /* Monochrome Charcoal CTA (+ สมุดใหม่) */
+  --cta-bg-hover: #272933;
+  --cta-text: #ffffff;
 
   /* ===== Semantic Status ===== */
   --color-success: #16a34a;
-  --color-success-soft: rgba(22, 163, 74, 0.12);
+  --color-success-soft: rgba(22, 163, 74, 0.10);
   --color-warning: #d97706;
   --color-warning-soft: rgba(217, 119, 6, 0.12);
-  --color-danger: #dc2626;
-  --color-danger-hover: #b91c1c;
-  --color-danger-soft: rgba(220, 38, 38, 0.12);
+  --color-danger: #e03131;
+  --color-danger-hover: #c92a2a;
+  --color-danger-soft: rgba(224, 49, 49, 0.11);
 
   /* ===== Surfaces (Light Mode) ===== */
-  --bg-app: #f5f5f7;                 /* พื้นหลังหลักหน้าไลบรารี */
-  --bg-sidebar: #eceef2;             /* Sidebar ด้านซ้าย */
-  --bg-surface: #ffffff;             /* การ์ด, Modal, Popover */
-  --bg-surface-elevated: rgba(255, 255, 255, 0.88); /* Top bar / Floating toolbar */
-  --bg-surface-hover: #f0f2f5;
-  --bg-canvas-backdrop: #e5e7ec;     /* พื้นหลังรอบแผ่นกระดาษ */
+  --bg-app: #f7f8fa;                       /* พื้นหลังหลักหน้าไลบรารี */
+  --bg-sidebar: #f1f2f5;                   /* Sidebar ด้านซ้าย */
+  --bg-surface: #ffffff;                   /* การ์ด, Modal, Popover, Active Nib Pill */
+  --bg-surface-elevated: rgba(255, 255, 255, 0.86); /* Unified Top Bar & Bottom Dock */
+  --bg-capsule: #f3f4f7;                   /* พื้นหลัง Embedded Tool Capsule */
+  --bg-surface-hover: #eaecf0;
+  --bg-canvas-backdrop: #eeeff3;           /* พื้นหลังรอบแผ่นกระดาษ */
 
   /* ===== Paper & Templates (Light Mode) ===== */
-  --paper-bg: #fffefb;               /* กระดาษขาวนวลลดแสงจ้า */
-  --paper-shadow: 0 4px 20px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
-  --paper-rule-line: #d8e1ec;        /* เส้นบรรทัด (Ruled) */
-  --paper-margin-line: #f3c4c4;      /* เส้นกั้นหน้า (Margin สีแดงอ่อน) */
-  --paper-grid-line: #e2e7ef;        /* เส้นตารางย่อย (Grid) */
-  --paper-grid-major: #cbd5e1;       /* เส้นตารางหลักทุก 5 ช่อง */
+  --paper-bg: #ffffff;
+  --paper-shadow: 0 2px 14px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+  --paper-sheet-shadow: 0 6px 18px rgba(20, 21, 26, 0.06), 0 1px 2px rgba(20, 21, 26, 0.04);
+  --paper-rule-line: #e2e8f0;
+  --paper-margin-line: #f3c6c6;
+  --paper-grid-line: #eceff4;
+  --paper-grid-major: #dce2ec;
 
   /* ===== Text & Borders (Light Mode) ===== */
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-tertiary: #848d9c;
-  --border-subtle: rgba(15, 23, 42, 0.08);
-  --border-strong: rgba(15, 23, 42, 0.16);
+  --text-primary: #14151a;
+  --text-secondary: #5c6270;
+  --text-tertiary: #8d94a3;
+  --border-subtle: rgba(20, 21, 26, 0.07);
+  --border-strong: rgba(20, 21, 26, 0.16);
 
   /* ===== Ink Palette: Pen (Light Mode) ===== */
-  --ink-primary: #1a1d24;            /* ดำถ่าน (สลับเป็นขาวใน Dark Mode) */
-  --ink-blue: #1d4ed8;               /* น้ำเงินปากกาลูกลื่น */
-  --ink-red: #dc2626;                /* แดงตรวจคำตอบ/เน้นสูตร */
-  --ink-green: #15803d;              /* เขียวโน้ตเสริม */
-  --ink-purple: #7c3aed;             /* ม่วงอธิบายกราฟ/สัญญาณ */
+  --ink-primary: #181a20;                  /* ดำถ่าน (สลับเป็นขาวนวลใน Dark Mode) */
+  --ink-blue: #3b5bdb;                     /* Indigo Ink */
+  --ink-red: #e03131;                      /* Crimson */
+  --ink-green: #099268;                    /* Emerald */
+  --ink-purple: #7950f2;                   /* Violet */
 
   /* ===== Ink Palette: Highlighter (ใช้คู่กับ opacity 0.32) ===== */
-  --hl-yellow: #facc15;
-  --hl-green: #4ade80;
-  --hl-pink: #f472b6;
-  --hl-cyan: #38bdf8;
+  --hl-yellow: #ffe066;
+  --hl-green: #63e6be;
+  --hl-pink: #f783ac;
+  --hl-cyan: #74c0fc;
 
-  /* ===== Subject Accent Colors (ปกสมุด & จุดสีวิชา) ===== */
-  --subject-blue: #2563eb;           /* เช่น Math II */
-  --subject-orange: #ea580c;         /* เช่น Signals & Systems */
-  --subject-pink: #db2777;           /* เช่น CEDT / Chula Pink */
-  --subject-green: #059669;          /* เช่น Discrete Math */
-  --subject-purple: #7c3aed;         /* เช่น Data Structures */
-  --subject-slate: #475569;          /* เช่น ทั่วไป / อื่น ๆ */
+  /* ===== Subject Accent Colors (จุดสีวิชา) ===== */
+  --subject-blue: #3b5bdb;                 /* Math II */
+  --subject-orange: #e8590c;               /* Signals & Systems */
+  --subject-pink: #c2255c;                 /* CEDT Lab */
+  --subject-green: #099268;                /* Discrete Math */
+  --subject-purple: #7950f2;               /* Data Structures */
+  --subject-slate: #495057;                /* ทั่วไป */
 
   /* ===== Typography ===== */
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Thai", "Helvetica Neue", "Noto Sans Thai", sans-serif;
@@ -66,7 +72,7 @@
 
   --text-xs: 12px;
   --text-sm: 14px;
-  --text-md: 16px;
+  --text-md: 15px;
   --text-lg: 18px;
   --text-xl: 22px;
   --text-2xl: 26px;
@@ -91,16 +97,18 @@
   --radius-pill: 9999px;
 
   /* ===== Shadows & Blur ===== */
-  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
-  --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.10);
-  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.18);
-  --blur-glass: blur(16px);
+  --shadow-sm: 0 1px 2px rgba(20, 21, 26, 0.05);
+  --shadow-pill-active: 0 2px 6px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(20, 21, 26, 0.07);
+  --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.16);
+  --blur-glass: blur(18px);
 
   /* ===== Layout & Touch Targets ===== */
-  --touch-min: 44px;                 /* ขั้นต่ำของ iPadOS HIG */
-  --topbar-height: 56px;
-  --toolbar-height: 56px;
-  --sidebar-width: 260px;
+  --touch-min: 44px;                       /* ขั้นต่ำของ iPadOS HIG */
+  --topbar-height-landscape: 58px;         /* Unified Single Bar */
+  --topbar-height-portrait: 50px;
+  --toolstrip-height-portrait: 54px;
+  --sidebar-width: 236px;
   --drawer-width: 280px;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -111,7 +119,7 @@
   --z-canvas: 1;
   --z-floating-pill: 20;
   --z-topbar: 30;
-  --z-toolbar: 40;
+  --z-toolbar: 35;
   --z-drawer: 50;
   --z-popover: 60;
   --z-modal: 70;
@@ -123,54 +131,61 @@
   --dur-normal: 220ms;
 }
 
-/* ===== Dark Mode Tokens ===== */
+/* ===== Obsidian Dark Mode Tokens ===== */
 [data-theme="dark"] {
-  --color-accent: #60a5fa;
-  --color-accent-hover: #3b82f6;
-  --color-accent-soft: rgba(96, 165, 250, 0.18);
-  --color-accent-contrast: #0b1120;
+  --color-accent: #748ffc;
+  --color-accent-hover: #5c7cfa;
+  --color-accent-soft: rgba(116, 143, 252, 0.16);
+  --color-accent-contrast: #0f1116;
+
+  --cta-bg: #f1f3f7;
+  --cta-bg-hover: #dce1eb;
+  --cta-text: #0f1116;
 
   --color-success: #4ade80;
-  --color-success-soft: rgba(74, 222, 128, 0.16);
+  --color-success-soft: rgba(74, 222, 128, 0.15);
   --color-warning: #fbbf24;
   --color-warning-soft: rgba(251, 191, 36, 0.16);
-  --color-danger: #f87171;
-  --color-danger-hover: #ef4444;
-  --color-danger-soft: rgba(248, 113, 113, 0.16);
+  --color-danger: #ff8787;
+  --color-danger-hover: #fa5252;
+  --color-danger-soft: rgba(255, 135, 135, 0.16);
 
-  --bg-app: #0f1117;
-  --bg-sidebar: #161922;
-  --bg-surface: #1d212d;
-  --bg-surface-elevated: rgba(29, 33, 45, 0.88);
-  --bg-surface-hover: #262b3a;
-  --bg-canvas-backdrop: #0b0d13;
+  --bg-app: #0f1116;                       /* Obsidian */
+  --bg-sidebar: #14171f;
+  --bg-surface: #191c25;
+  --bg-surface-elevated: rgba(21, 24, 32, 0.88);
+  --bg-capsule: #1e222e;
+  --bg-surface-hover: #252a38;
+  --bg-canvas-backdrop: #0c0e13;
 
-  --paper-bg: #1c1e26;               /* กระดาษมืดสบายตา ไม่ดำสนิท */
-  --paper-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
-  --paper-rule-line: #2c3140;
-  --paper-margin-line: #5b313a;
-  --paper-grid-line: #272b38;
-  --paper-grid-major: #373d50;
+  --paper-bg: #171a21;                     /* Obsidian Slate Paper */
+  --paper-shadow: 0 8px 28px rgba(0, 0, 0, 0.50);
+  --paper-sheet-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --paper-rule-line: #252a38;
+  --paper-margin-line: #59333b;
+  --paper-grid-line: #212530;
+  --paper-grid-major: #2d3343;
 
-  --text-primary: #f3f4f6;
-  --text-secondary: #a1a8b8;
-  --text-tertiary: #6d7588;
+  --text-primary: #f1f3f7;
+  --text-secondary: #98a0b2;
+  --text-tertiary: #676f82;
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-strong: rgba(255, 255, 255, 0.18);
 
-  /* Ink adapted for Dark Paper */
-  --ink-primary: #f1f3f7;            /* สลับจากดำเป็นขาวนวลอัตโนมัติ */
-  --ink-blue: #60a5fa;
-  --ink-red: #f87171;
-  --ink-green: #4ade80;
-  --ink-purple: #c084fc;
+  /* Ink adapted for Obsidian Paper */
+  --ink-primary: #eef1f6;
+  --ink-blue: #748ffc;
+  --ink-red: #ff8787;
+  --ink-green: #63e6be;
+  --ink-purple: #b197fc;
 
-  --hl-yellow: #fde047;
-  --hl-green: #4ade80;
-  --hl-pink: #f472b6;
-  --hl-cyan: #38bdf8;
+  --hl-yellow: #ffe066;
+  --hl-green: #63e6be;
+  --hl-pink: #f783ac;
+  --hl-cyan: #74c0fc;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-pill-active: 0 2px 8px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --shadow-md: 0 6px 22px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.65);
 }
