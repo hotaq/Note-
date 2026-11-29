@@ -246,3 +246,4 @@ svg { flex-shrink: 0; }
 .progress { display: flex; align-items: center; gap: var(--space-3); margin: var(--space-2) 0 var(--space-4); color: var(--text-secondary); }
 .progress progress { flex: 1; height: 8px; accent-color: var(--color-accent); }
 .confirm .error { color: var(--color-danger); font-size: var(--text-sm); margin: 0 0 var(--space-4); }
+.confirm .done { color: var(--color-success); font-size: var(--text-sm); margin: 0 0 var(--space-4); overflow-wrap: anywhere; }

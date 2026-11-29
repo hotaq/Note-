@@ -30,6 +30,7 @@ const ICON: Record<string, string> = {
   sun: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   book: "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h11",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
+  share: "M12 15V3M8 7l4-4 4 4M5 11v9h14v-9",
 };
 export const Icon = ({ name }: { name: string }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={name === "more" ? "dots" : undefined}>

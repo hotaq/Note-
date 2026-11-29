@@ -320,6 +320,7 @@ try {
   // ---- PDF export (AC-PDF-01/02): still in dark mode, "white paper" on ----
   const dl = mkdtempSync(join(tmpdir(), "pdf-"));
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
+  await evaluate("navigator.canShare = () => false"); // first: a WebView without Web Share (dialog closes + toast)
   const waitPdf = async (name) => {
     for (let i = 0; i < 50; i++) {
       if (existsSync(join(dl, name))) return readFileSync(join(dl, name));
@@ -353,6 +354,29 @@ try {
   await shot("pdf-export-modal-library.png");
   await clickText("dialog .primary-btn", "ส่งออก PDF");
   check("current page → 1-page PDF", pageCount(await waitPdf("current-page.pdf")) === 1);
+
+  // Share button (Web Share API stubbed): shown only after the PDF exists, share() gets the file, AbortError is silent
+  const shareBtn = () => evaluate("[...document.querySelectorAll('dialog button')].some((b) => b.textContent.includes('แชร์'))");
+  check("no share button when sharing is unsupported (dialog closed)", !(await evaluate("document.querySelector('dialog')?.open ?? false")));
+  await evaluate(`navigator.canShare = (d) => d.files[0] instanceof File; navigator.share = async (d) => { window.__shared = d.files[0].name + "|" + d.files[0].type + "|" + d.files[0].size; }`);
+  await click("เมนูสมุด Week 05: Double Integrals & Polar");
+  await clickText(".popover .menu-item", "ส่งออก PDF");
+  check("share button hidden before export", !(await shareBtn()));
+  await typeInto("dialog input", "share-test.pdf");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  await waitPdf("share-test.pdf");
+  await sleep(300);
+  check("share button shown after export", await shareBtn());
+  await shot("pdf-share-button.png");
+  await clickText("dialog button", "แชร์");
+  check("navigator.share receives the PDF", /^share-test\.pdf\|application\/pdf\|\d{4,}$/.test(await evaluate("window.__shared ?? ''")), await evaluate("window.__shared ?? ''"));
+  await evaluate(`navigator.share = async () => { throw new DOMException("closed", "AbortError"); }`);
+  await clickText("dialog button", "แชร์");
+  check("closing the share sheet shows no error", !(await evaluate("document.querySelector('dialog .error')")));
+  await evaluate(`navigator.share = async () => { throw new DOMException("gesture expired", "NotAllowedError"); }`);
+  await clickText("dialog button", "แชร์");
+  check("NotAllowedError is shown, app keeps working", (await evaluate("document.querySelector('dialog .error')?.textContent ?? ''")).includes("แชร์ไม่สำเร็จ") && (await shareBtn()));
+  await clickText("dialog .secondary-btn", "ปิด");
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);

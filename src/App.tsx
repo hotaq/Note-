@@ -4,7 +4,7 @@ import type { Bg, Notebook, Page, Subject } from "./ink";
 import { invoke } from "@tauri-apps/api/core";
 import * as db from "./db";
 import { jpegPdf, pdfFileName } from "./pdf";
-import Editor, { cssReader, drawPage, type Css } from "./Editor";
+import Editor, { cssReader, drawPage, Icon, type Css } from "./Editor";
 import Library from "./Library";
 import "./App.css";
 
@@ -54,10 +54,11 @@ async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean 
   }
 }
 
-// Tauri: Rust writes the file (Mac: Downloads, iPad: Files › On My iPad › CEDT Notes). Browser: a normal download.
-async function savePdf(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<string> {
+// Tauri: Rust writes the file (Mac: native Save dialog, iPad: Files › On My iPad › CEDT Notes). Browser: a download.
+// null = the user cancelled the Save dialog (nothing written).
+async function savePdf(bytes: Uint8Array<ArrayBuffer>, name: string): Promise<string | null> {
   if ("__TAURI_INTERNALS__" in window) {
-    return invoke<string>("save_pdf", bytes, { headers: { "x-file-name": encodeURIComponent(name) } });
+    return invoke<string | null>("save_pdf", bytes, { headers: { "x-file-name": encodeURIComponent(name) } });
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
@@ -74,6 +75,9 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
   const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
+  const [done, setDone] = useState<{ msg: string; pdf: File | null } | null>(null); // after export, when sharing is possible
+  const [exported, setExported] = useState(false); // labels only: "ปิด" / "ส่งออกอีกครั้ง" once a file was made
+  useEffect(() => setDone(null), [scope, withBg, white, name]); // changed options: the exported file is stale, hide Share
   // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file), no trailing dot before ".pdf"
   const file = name.trim().replace(/\.pdf$/i, "").replace(/[\\/:*?"<>|]/g, "_").replace(/\.{2,}/g, "_").replace(/^[.\s]+|[.\s]+$/g, ""); // "สรุป." must not become "สรุป..pdf"
   const ok = ink.validName(file, 80) && !progress;
@@ -87,12 +91,20 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
     if (!ok) return;
     const pages = scope === "all" ? nb.pages : [nb.pages[nb.current]];
     setError("");
+    setDone(null);
     setProgress([0, pages.length]);
     try {
       const bytes = await renderPdf(pages, { withBg, white }, (i) => setProgress([i, pages.length]));
-      onDone(`ส่งออก PDF สำเร็จ — ${await savePdf(bytes, `${file}.pdf`)}`);
+      const where = await savePdf(bytes, `${file}.pdf`);
+      const msg = where ? `ส่งออก PDF สำเร็จ — ${where}` : "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์";
+      const pdf = new File([bytes], `${file}.pdf`, { type: "application/pdf" });
+      const shareable = !!navigator.canShare?.({ files: [pdf] }); // hidden when unsupported
+      setProgress(null);
+      setExported(true);
+      if (where && !shareable) return onDone(msg);
+      setDone({ msg, pdf: shareable ? pdf : null });
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(`ส่งออกไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
       setProgress(null);
     }
   }
@@ -116,10 +128,17 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
             <progress value={progress[0]} max={progress[1]} />กำลังสร้างหน้า {progress[0]} / {progress[1]}...
           </div>
         )}
-        {error && <p className="error" role="alert">ส่งออกไม่สำเร็จ: {error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {done && <p className="done" role="status">{done.msg}</p>}
         <div className="actions">
-          <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>ยกเลิก</button>
-          <button className="primary-btn" disabled={!ok}>ส่งออก PDF</button>
+          <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>{exported ? "ปิด" : "ยกเลิก"}</button>
+          {done?.pdf && (
+            // share() is the first call in the click handler: a separate tap keeps the user gesture valid on iPad
+            <button type="button" className="primary-btn" onClick={() => (setError(""), navigator.share({ files: [done.pdf!] })).catch((e: Error) => {
+              if (e.name !== "AbortError") setError(`แชร์ไม่สำเร็จ: ${e.message}`); // AbortError = user closed the sheet
+            })}><Icon name="share" />แชร์</button>
+          )}
+          <button className={done?.pdf ? "secondary-btn" : "primary-btn"} disabled={!ok}>{exported ? "ส่งออกอีกครั้ง" : "ส่งออก PDF"}</button>
         </div>
       </form>
     </Dialog>
