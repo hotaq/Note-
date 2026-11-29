@@ -42,7 +42,9 @@ jobs:
         run: |
           mkdir -p shots
           node tests/editor-smoke.mjs shots | tee smoke.log
-          # the script always exits 0; fail on any FAIL/ERROR result line
+          test "${PIPESTATUS[0]}" -eq 0
+          # the script exits 0 even when checks fail: require results and no FAIL/ERROR line
+          grep -q '^PASS ' smoke.log
           ! grep -E '^(FAIL|ERROR) ' smoke.log
       - if: failure()
         uses: actions/upload-artifact@v4
