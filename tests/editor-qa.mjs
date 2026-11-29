@@ -1197,8 +1197,13 @@ try {
   const rgb = (hex) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
   const LONG = "ชื่อสมุดยาวมากๆ ".repeat(4).slice(0, 60).trim();
   // every element matched by sel is >=44, inside the window and actually the thing under a finger
-  const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
-    const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
+  const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const row = e.closest('.swatches'), at = row?.scrollLeft; if (row) e.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' }); const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
+    const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); if (row) row.scrollLeft = at; return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
+  // colours not fully visible without scrolling, and whether the capsule could be centred with every colour showing
+  const capsule = () => js(`(() => { const w = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0, row = document.querySelector('.swatches'), rr = row.getBoundingClientRect(), all = [...row.querySelectorAll('.swatch')];
+    const seen = all.filter((e) => { const r = e.getBoundingClientRect(); return r.left >= rr.left - 1 && r.right <= rr.right + 1; });
+    const natural = w('.toolbar') + row.scrollWidth - row.clientWidth, left = 44 + 80 + w('.save-pill') + 4, right = [...document.querySelector('.tb-right').children].reduce((a, e) => a + e.getBoundingClientRect().width + 2, -2);
+    return { hidden: all.length - seen.length, seen: seen.length, selectedSeen: seen.some((e) => e.getAttribute('aria-pressed') === 'true'), room: innerWidth - 32 - natural >= 2 * Math.max(left, right) }; })()`);
   const SIZES_V2 = [[1180, 820], [1024, 700], [932, 700], [900, 700], [899, 1100], [820, 1180], [744, 1133]];
 
   await section("AC-LIB-06 continue row and paper cards", async () => {
@@ -1249,9 +1254,11 @@ try {
           const over = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
           return { h: Math.round(bar.height), mid: Math.round(t.left + t.width / 2 - innerWidth / 2), row: t.top < l.bottom && t.bottom > l.top, over: [['title/tools', over(title, t)], ['status/tools', over(pill, t)], ['title/buttons', over(title, r)], ['status/buttons', over(pill, r)], ['tools/buttons', over(t, r)]].filter((x) => x[1]).map((x) => x[0]), title: Math.round(title.width), clip: document.querySelector('.toolbar').scrollWidth - document.querySelector('.toolbar').clientWidth, pill: Math.round(pill.width) }; })()`);
         const bad = await reachable(".topbar button");
-        const layout = land ? m.h <= 64 && m.row && Math.abs(m.mid) <= 2 : !m.row && m.h <= 112;
-        check(`${land && w < 1100 ? "BUG-23 " : ""}${w}x${h} ${state}: ${land ? "one row <=64, tools centred" : "slim bar + tool strip"}, nothing overlaps, all reachable`, layout && !m.over.length && !bad.length && m.clip <= 0,
-          `h=${m.h} centre offset=${m.mid} overlap=[${m.over}] unreachable=[${bad.join("; ")}] clipped=${m.clip} title=${m.title}px status=${m.pill}px`);
+        const c = await capsule();
+        // UX/UI decision: centred (±2) only when there is room; normal state shows every colour; saving/error on narrow screens may scroll them
+        const layout = (land ? m.h <= 64 && m.row && (!c.room || Math.abs(m.mid) <= 2) : !m.row && m.h <= 112) && c.seen >= 1 && (!c.hidden || (state !== "saved" && !c.room));
+        check(`${land && w < 1100 ? "BUG-23 " : ""}${w}x${h} ${state}: ${land ? "one row <=64, tools centred if room" : "slim bar + tool strip"}, nothing overlaps, all reachable`, layout && !m.over.length && !bad.length && m.clip <= 0,
+          `h=${m.h} centre offset=${m.mid} overlap=[${m.over}] unreachable=[${bad.join("; ")}] clipped=${m.clip} title=${m.title}px status=${m.pill}px colours hidden=${c.hidden} selectedSeen=${c.selectedSeen} room=${c.room}`);
         if (state === "error" && (w === 900 || w === 1180 || w === 820)) await shot(`qa-pr6-editor-error-${w}.png`);
         if (state === "error") { await healWrites(); await clickSel(q(".save-pill.error"), 400); }
       }
@@ -1261,15 +1268,17 @@ try {
   }, wipe);
 
   await section("landscape widths, short title", async () => {
-    await openApp(); const covered = {};
+    await openApp(); const covered = {}, scrolled = {};
     for (let w = 900; w <= 1100; w += 20) {
       await size(w, 700); await load(); await openCard("สมุด QA");
       const bad = await reachable(".topbar button");
       if (bad.length) covered[w] = bad.map((b) => b.replace(" hidden/covered", ""));
-      if (w === 900) await shot("qa-pr6-editor-900-short.png");
+      const c = await capsule(); if (c.hidden) scrolled[w] = c.hidden;
+      if (w === 900) await shot("qa-pr6-r2-editor-900-short.png");
       await back();
     }
     check("BUG-23 short title, saved, widths 900-1100: every top bar button tappable", !Object.keys(covered).length, JSON.stringify(covered));
+    check("BUG-23 short title, saved, widths 900-1100: all 5 colours visible without scrolling", !Object.keys(scrolled).length, JSON.stringify(scrolled));
     await size(1180, 820);
   }, wipe);
 
@@ -1347,6 +1356,94 @@ try {
     const p = await pixel(700, 600);
     check("dark paper #171a21", p.slice(0, 3).join() === "23,26,33", p.join());
     await shot("qa-pr6-editor-dark.png");
+  }, wipe);
+
+  await section("PR6 r2 swatch row: scroll and pick", async () => {
+    await seed(SUBJ, [mkNb(NB, LONG, "s1", { pages: [pg("grid", [ln(200)])] })]);
+    await size(900, 700); await load(); await openCard(LONG);
+    await failWrites(); await background("เปล่า"); await sleep(1300);
+    const c = await capsule();
+    info("900 error state", `colours fully visible=${c.seen} hidden=${c.hidden}`);
+    for (const n of ["ม่วง", "ดำ", "เขียว"]) {
+      await js(`${label("สี" + n)}.scrollIntoView({ block: "nearest", inline: "nearest" })`); await sleep(150);
+      await click("สี" + n);
+      check(`900 error: colour ${n} can be scrolled to and picked`, (await js(`${label("สี" + n)}.getAttribute('aria-pressed')`)) === "true" && (await capsule()).selectedSeen);
+    }
+    await shot("qa-pr6-r2-editor-900-error.png");
+    await healWrites(); await clickSel(q(".save-pill.error"), 400);
+    check("900: after retry all colours visible again", (await capsule()).hidden === 0);
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r2 narrow portrait (Split View / small window)", async () => {
+    await seed(SUBJ, [mkNb(NB, LONG, "s1", { pages: [pg("grid", [])] })]);
+    for (const [w, h] of [[678, 1000], [600, 960], [507, 1000], [440, 900], [375, 812]]) {
+      await size(w, h); await load(); await openCard(LONG);
+      for (const state of ["saved", "error"]) {
+        if (state === "error") { await failWrites(); await background("เปล่า"); await sleep(1300); }
+        const bad = await reachable(".topbar button"), over = await js(`document.documentElement.scrollWidth - innerWidth`);
+        check(`${w} ${state}: all top bar / strip buttons reachable, no page overflow`, !bad.length && over <= 0, `overflow=${over} unreachable=[${bad.join("; ")}]`);
+        if (state === "saved") {
+          await clickSel(q(".size-chip"), 300); const p = await reachable(".popover button"), n = await js(`document.querySelectorAll('.popover button').length`);
+          check(`${w}: size chip popover tappable`, n > 0 && !p.length, p.join("; "));
+          await clickSel(q(".size-chip"), 200);
+          await click("ปากกา", 300); const t = await reachable(".popover button"), m = await js(`document.querySelectorAll('.popover button').length`);
+          check(`${w}: tap-pen-again popover tappable`, m > 0 && !t.length, t.join("; "));
+          await click("ปากกา", 200);
+          await shot(`qa-pr6-r2-narrow-${w}.png`);
+        } else { await shot(`qa-pr6-r2-narrow-${w}-error.png`); await healWrites(); await clickSel(q(".save-pill.error"), 400); }
+      }
+      await back();
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r2 library: one-line meta, card menu, continue row", async () => {
+    const subj = [{ id: "s1", name: "Math II", color: "blue" }, { id: "s3", name: "วิชาชื่อยาวมาก ๆ เพื่อดูการตัดคำ", color: "orange" }];
+    const old = Date.now() - 20 * 86400000;
+    await seed(subj, [mkNb("a", "หนึ่ง", "s1", { updatedAt: old + 3 }), mkNb("b", "สอง", "s3", { updatedAt: old + 2 }), mkNb("c", "สาม", null, { updatedAt: old + 1 }), mkNb("d", "สี่", "s1", { updatedAt: old })]);
+    for (const [w, h] of [[1180, 820], [1024, 700], [915, 700], [900, 700], [899, 1100], [820, 1180], [744, 1133], [720, 1000], [600, 960]]) {
+      await size(w, h); await load();
+      const m = await js(`(() => { const cards = [...document.querySelectorAll('.card')].map((c) => { const box = c.getBoundingClientRect(), s = c.querySelector('.meta .subj'), t = c.querySelector('.meta > span:last-child'); return { name: s.textContent, cut: s.scrollWidth > s.clientWidth + 1, shown: Math.round(s.clientWidth), timeOut: Math.round(t.getBoundingClientRect().right - c.querySelector('.card-text').getBoundingClientRect().right), w: Math.round(box.width) }; });
+        const tops = [...document.querySelectorAll('.continue-card')].map((e) => Math.round(e.getBoundingClientRect().top));
+        return { cards, cont: tops, over: document.documentElement.scrollWidth - innerWidth }; })()`);
+      const cutShort = m.cards.filter((c) => c.cut && c.name.length <= 8).map((c) => `${c.name}:${c.shown}px`), out = m.cards.filter((c) => c.timeOut > 1).map((c) => c.timeOut);
+      check(`${w} library meta: short subject names not truncated, time stays inside card`, !cutShort.length && !out.length && new Set(m.cards.map((c) => c.w)).size === 1 && m.over <= 0, `cut=[${cutShort}] timeOverflow=[${out}] widths=${m.cards.map((c) => c.w)}`);
+      info(`${w} continue row tops`, m.cont.join());
+      const clipped = [];
+      for (const t of ["หนึ่ง", "สอง", "สาม", "สี่"]) {
+        await cardMenu(t);
+        const bad = await reachable(".card .menu-item"), wrap = await js(`[...document.querySelectorAll('.card .menu-item')].filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 60).length`);
+        if (bad.length || wrap) clipped.push(`${t}: ${bad.join("/")} wrap=${wrap}`);
+        if (t === "หนึ่ง" && (w === 915 || w === 600)) await shot(`qa-pr6-r2-card-menu-${w}.png`);
+        await cardMenu(t);
+      }
+      check(`${w} library: every card menu fully visible and tappable`, !clipped.length, clipped.join("; "));
+      if (w === 900 || w === 915) await shot(`qa-pr6-r2-library-${w}.png`);
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r2 library: subject name at typical edit ages", async () => {
+    const H = 3600000;
+    for (const [age, ms] of [["now", 0], ["5 min", 300000], ["2 h", 2 * H], ["yesterday", 24 * H], ["3 days", 72 * H], ["3 weeks", 22 * 24 * H], ["2 months", 61 * 24 * H]]) {
+      await seed(SUBJ, [mkNb("a", "หนึ่ง", "s1", { updatedAt: Date.now() - ms - 1000 })]);
+      for (const w of [1180, 1024, 900, 820, 720]) {
+        await size(w, 820); await load();
+        const m = await js(`(() => { const s = document.querySelector('.card .meta .subj'); return { shown: Math.round(s.clientWidth), need: s.scrollWidth, time: document.querySelector('.card .meta > span:last-child').textContent }; })()`);
+        check(`${w} card, edited ${age}: subject "Math II" fully readable`, m.need <= m.shown + 1, `shown ${m.shown}px of ${m.need}px "${m.time}"`);
+        if (w === 1180 && age === "3 weeks") await shot("qa-pr6-r2-library-1180-meta.png");
+      }
+    }
+    await size(1180, 820);
+  }, wipe);
+
+  await section("PR6 r2 dark active nib pill", async () => {
+    await openApp(); await size(1180, 820);
+    await clickSel(q(".side-foot button"), 400); await openCard("สมุด QA"); await sleep(300);
+    const m = await js(`(() => { const d = document.createElement('i'); d.style.color = 'var(--bg-surface-hover)'; document.body.append(d); const want = getComputedStyle(d).color; d.remove(); return { want, on: getComputedStyle(${label("ปากกา")}).backgroundColor, cap: getComputedStyle(${q(".toolbar")}).backgroundColor }; })()`);
+    check("dark: active nib pill uses --bg-surface-hover", m.on === m.want && m.on !== m.cap, JSON.stringify(m));
+    await shot("qa-pr6-r2-editor-dark.png");
   }, wipe);
 
   check("\nno console errors / exceptions", !errors.length, errors.slice(0, 3).join(" | "));
