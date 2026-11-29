@@ -21,7 +21,10 @@ const send = (method, params = {}) => new Promise((res, rej) => {
   pending.set(id, { res, rej });
   ws.send(JSON.stringify({ id, method, params }));
 });
-const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true })).result.value;
+const evaluate = async (expr) => {
+  try { return (await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true })).result.value; }
+  catch (e) { throw new Error(`${e.message} in: ${expr.slice(0, 120)}`); }
+};
 const results = [];
 const check = (name, ok, detail = "") => { results.push(`${ok ? "PASS" : "FAIL"} ${name} ${detail}`); };
 
@@ -487,6 +490,340 @@ try {
   const titles = (await savedNbs()).map((n) => n.title).filter((t) => t.startsWith(`โน้ต · ${day}`)).sort();
   check("BUG-29 double tap during a slow write → one new notebook", JSON.stringify(titles) === JSON.stringify([`โน้ต · ${day}`, `โน้ต · ${day} (2)`, `โน้ต · ${day} (3)`]), JSON.stringify(titles));
   await shot("quick-create-double-tap.png");
+
+  // ---- Import PDF (AC-PDF-IMP-01..10): test PDFs are made in the page with the app's own writer ----
+  await evaluate("localStorage.setItem('cedt-notes:theme', 'light')");
+  await size(1180, 820);
+  await reload();
+  // (made again after every reload: window state is gone)
+  const makePdfs = () => evaluate(String.raw`(async () => {
+    const { jpegPdf } = await import("/src/pdf.ts");
+    // every page: white, a black bar at 20–25% height (text stand-in), "Lecture p.N", a red block
+    const jpeg = async (w, h, n) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+      x.fillStyle = "#fff"; x.fillRect(0, 0, w, h); x.fillStyle = "#000"; x.fillRect(w * 0.1, h * 0.2, w * 0.8, h * 0.05);
+      x.fillStyle = "#3b5bdb"; x.font = "bold " + Math.round(h * 0.1) + "px sans-serif"; x.fillText("Lecture p." + n, w * 0.1, h * 0.45);
+      x.fillStyle = "#e03131"; x.fillRect(w * 0.6, h * 0.62, w * 0.3, h * 0.12);
+      return new Uint8Array(await (await new Promise((r) => c.toBlob(r, "image/jpeg", 0.9))).arrayBuffer());
+    };
+    const pdf = async (sizes) => {
+      const pages = [];
+      for (const [i, [w, h]] of sizes.entries()) pages.push({ jpeg: await jpeg(Math.round(w), Math.round(h), i + 1), width: Math.round(w), height: Math.round(h), pt: [w, h] });
+      return jpegPdf(pages);
+    };
+    const A4 = [595.28, 841.89], SLIDE = [960, 540];
+    const file = (bytes, name) => new File([bytes], name, { type: "application/pdf" });
+    const latin1 = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+    // Standard security handler with an unknown user password → pdf.js PasswordException
+    const locked = new TextDecoder("latin1").decode(await pdf([A4])).replace(/trailer\n<< (.*) >>/, (m, d) => "trailer\n<< " + d +
+      " /Encrypt << /Filter /Standard /V 1 /R 2 /Length 40 /P -44 /O <" + "ab".repeat(32) + "> /U <" + "cd".repeat(32) + "> >> /ID [<" + "01".repeat(16) + "> <" + "01".repeat(16) + ">] >>");
+    const tiny = await jpeg(8, 8, 0);
+    const big = new Uint8Array(51 * 1048576); big.set(latin1("%PDF-1.4\n"));
+    window.__pdfs = {
+      week: file(await pdf([A4, A4, A4]), "Week05_Fourier.pdf"),
+      slides: file(await pdf([SLIDE, SLIDE, A4]), "Lecture_Slides 16x9.pdf"),
+      many: file(await pdf(Array.from({ length: 40 }, () => SLIDE)), "Chapter_40_pages.pdf"),
+      text: file(latin1("hello, this is a text file renamed to pdf"), "notes.pdf"),
+      broken: file(latin1("%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 9 0 R" + "\u0000ÿ".repeat(500)), "broken.pdf"),
+      locked: file(latin1(locked), "Locked_Exam.pdf"),
+      big: file(big, "Huge_Scan.pdf"),
+      pages151: file(jpegPdf(Array.from({ length: 151 }, () => ({ jpeg: tiny, width: 8, height: 8 }))), "All_Lectures.pdf"),
+    };
+  })()`);
+  await makePdfs();
+  const waitFor = async (expr, ms = 20000) => { for (let t = 0; t < ms; t += 100) { if (await evaluate(expr)) return true; await sleep(100); } return false; };
+  const pick = (name, sel = ".lib-top .pick input") => evaluate(`(() => { const dt = new DataTransfer(); dt.items.add(window.__pdfs[${JSON.stringify(name)}]);
+    const i = document.querySelector(${JSON.stringify(sel)}); i.files = dt.files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  const drag = (names, types) => evaluate(`(() => { const dt = new DataTransfer(); for (const n of ${JSON.stringify(names)}) dt.items.add(window.__pdfs[n]);
+    const el = document.querySelector(".lib-main"); for (const t of ${JSON.stringify(types)}) el.dispatchEvent(new DragEvent(t, { dataTransfer: dt, bubbles: true, cancelable: true, relatedTarget: null })); })()`);
+  const imported = (title) => waitFor(`document.querySelector('.nb-title')?.textContent === ${JSON.stringify(title)}`);
+  const errorText = async () => (await waitFor("!!document.querySelector('dialog .error-box')"), evaluate("document.querySelector('dialog .error-box')?.textContent ?? ''"));
+  const pdfKeys = () => evaluate(String.raw`new Promise((res) => { const r = indexedDB.open("cedt-notes");
+    r.onsuccess = () => { const q = r.result.transaction("kv").objectStore("kv").getAllKeys(IDBKeyRange.bound("pdf:", "pdf:￿"));
+      q.onsuccess = () => { r.result.close(); res(q.result); }; }; })`);
+  const rawNb = (title) => evaluate(String.raw`new Promise((res) => { const r = indexedDB.open("cedt-notes");
+    r.onsuccess = () => { const q = r.result.transaction("kv").objectStore("kv").getAll(IDBKeyRange.bound("nb:", "nb:￿"));
+      q.onsuccess = () => { r.result.close(); res(q.result.find((n) => n.title === ${JSON.stringify(title)})); }; }; })`);
+  const subjectId = (name) => evaluate(`new Promise((res) => { const r = indexedDB.open("cedt-notes");
+    r.onsuccess = () => { const q = r.result.transaction("kv").objectStore("kv").get("subjects"); q.onsuccess = () => { r.result.close(); res(q.result.find((s) => s.name === ${JSON.stringify(name)})?.id); }; }; })`);
+  const bitmaps = () => evaluate("import('/src/pdfbg.ts').then((m) => m.bitmapsInMemory())");
+  // paper → screen for a page of w×h (mirrors fitView in Editor.tsx)
+  const geoPage = (w, h) => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(), land = r.width >= 900, wide = ${w} > ${h};
+    const fit = wide ? Math.min((r.width - (land ? 48 : 32)) / ${w}, (r.height - 32) / ${h}) : (land ? Math.min(860, r.width - 48) : r.width - 32) / ${w};
+    return { left: r.left + (r.width - ${w} * fit) / 2, top: r.top + (wide ? (r.height - ${h} * fit) / 2 : 16), fit, w: ${w} * fit, h: ${h} * fit, stage: [r.left, r.top, r.right, r.bottom] }; })()`);
+  const px = (gp, x, y) => evaluate(`(() => { const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), d = c.width / r.width;
+    return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data].slice(0, 3); })()`);
+  const dark = (rgb) => rgb[0] + rgb[1] + rgb[2] < 90;
+  const white = (rgb) => rgb.every((v) => v > 235);
+  const bgLoaded = async (w, h) => { const gp = await geoPage(w, h); for (let i = 0; i < 100 && !dark(await px(gp, w * 0.5, h * 0.225)); i++) await sleep(100); return dark(await px(gp, w * 0.5, h * 0.225)); };
+  const btnBox = (sel) => evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || !b.offsetParent) return null; const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; })()`);
+  const actionsOk = async () => {
+    const i = await btnBox(".lib-top .import-btn"), c = await btnBox(".lib-top .cta-btn");
+    return !!i && !!c && i.w >= 44 && i.h >= 44 && i.r <= c.l && i.l >= 0 && c.r <= (await evaluate("innerWidth"));
+  };
+
+  // AC-PDF-IMP-01: next to + สมุดใหม่ (left of it), ≥ 44px, "นำเข้า PDF" in landscape / "PDF" in portrait, light + dark, empty state
+  check("AC-PDF-IMP-01 landscape: import button left of + สมุดใหม่, ≥44px", await actionsOk());
+  check("AC-PDF-IMP-01 landscape label", (await evaluate("document.querySelector('.lib-top .import-btn').innerText.replace(/\\s+/g, '')")) === "นำเข้าPDF");
+  await clickText(".add-subject", "เพิ่มรายวิชา");
+  await typeInto("dialog input", "PDF Lab");
+  await clickText("dialog .primary-btn", "บันทึก");
+  await clickText(".side-item", "PDF Lab");
+  check("AC-PDF-IMP-01 empty state: นำเข้า PDF + สร้างสมุดเล่มแรก", await evaluate(`(() => { const e = document.querySelector(".empty .import-btn"), c = document.querySelector(".empty .cta-btn");
+    const a = e?.getBoundingClientRect(), b = c?.getBoundingClientRect(); return !!a && !!b && a.height >= 44 && a.right <= b.left && Math.abs(a.top - b.top) < 2; })()`));
+  await shot("pdf-import-empty.png");
+  await size(820, 1180);
+  check("AC-PDF-IMP-01 portrait: short label PDF + aria-label, ≥44px, no overlap", (await actionsOk()) &&
+    (await evaluate("document.querySelector('.lib-top .import-btn').innerText.trim()")) === "PDF" &&
+    (await evaluate("document.querySelector('.lib-top .import-btn input').getAttribute('aria-label')")) === "นำเข้าไฟล์ PDF");
+  await click("สลับเป็นธีมมืด");
+  check("AC-PDF-IMP-01 portrait dark", await actionsOk());
+  await click("สลับเป็นธีมสว่าง");
+  await size(1180, 820);
+  await click("สลับเป็นธีมมืด");
+  check("AC-PDF-IMP-01 landscape dark", await actionsOk());
+  await click("สลับเป็นธีมสว่าง");
+
+  // AC-PDF-IMP-07: cancelling the system picker (no file) does nothing
+  await evaluate(`(() => { const i = document.querySelector(".lib-top .pick input"); i.files = new DataTransfer().files; i.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await sleep(300);
+  check("AC-PDF-IMP-07 picker cancelled: no dialog, no toast", !(await dialogOpen()) && !(await evaluate("document.querySelector('.toast')")));
+
+  // AC-PDF-IMP-02: filtered subject, title from the file, 3 pages, opens on page 1; card "PDF · 3 หน้า" with the PDF cover
+  await clickText(".side-item", "Signals & Systems");
+  await pick("week");
+  check("AC-PDF-IMP-02 import opens the editor: Week05 Fourier", await imported("Week05 Fourier"));
+  const week = await rawNb("Week05 Fourier");
+  check("AC-PDF-IMP-02 bound to Signals & Systems, 3 PDF pages, page 1", week?.subjectId === (await subjectId("Signals & Systems")) && week.pages.length === 3 &&
+    week.pages.every((p, i) => p.pdf?.pageIndex === i && p.w === 794 && p.h === 1123) && week.current === 0 && (await evaluate("document.querySelector('.dock .ghost-btn').textContent")) === "1 / 3");
+  check("AC-PDF-IMP-02 PDF page drawn (cover cached at import)", await bgLoaded(794, 1123));
+  await back();
+  check("AC-PDF-IMP-02 card tag PDF · 3 หน้า", await evaluate(`[...document.querySelectorAll('.card')].find((c) => c.querySelector('h3').textContent === "Week05 Fourier")?.querySelector('.count-tag.pdf')?.textContent === "PDF · 3 หน้า"`));
+  check("AC-PDF-IMP-02 card cover shows the PDF page", await waitFor(`(() => { const c = [...document.querySelectorAll('.card')].find((c) => c.querySelector('h3').textContent === "Week05 Fourier")?.querySelector('canvas.thumb.pdf');
+    if (!c) return false; const d = c.getContext('2d').getImageData(c.width / 2, Math.round(c.height * 0.225), 1, 1).data; return d[0] + d[1] + d[2] < 90; })()`, 5000));
+  await pick("week");
+  check("AC-PDF-IMP-02 same file again → Week05 Fourier (2)", await imported("Week05 Fourier (2)"));
+  await back();
+  await clickText(".side-item", "สมุดทั้งหมด");
+  await pick("week");
+  check("AC-PDF-IMP-02 from สมุดทั้งหมด → ทั่วไป", (await imported("Week05 Fourier (3)")) && (await rawNb("Week05 Fourier (3)"))?.subjectId === null);
+  await back();
+
+  // AC-PDF-IMP-07: progress + cancel mid-way (CPU slowed so the progress is visible) leaves nothing behind
+  const keys0 = (await pdfKeys()).length, nbs0 = (await savedNbs()).length;
+  await send("Emulation.setCPUThrottlingRate", { rate: 12 });
+  await pick("many");
+  const sawPages = await waitFor("/กำลังอ่านโครงสร้างหน้า \\d+ \\/ 40/.test(document.querySelector('dialog .progress')?.textContent ?? '')", 15000);
+  await shot("pdf-import-progress.png");
+  check("AC-PDF-IMP-07 progress: file name, size, page n / 40, cancel button", sawPages && (await evaluate(`(() => { const d = document.querySelector("dialog");
+    return d.querySelector("h2").textContent === "กำลังนำเข้า PDF" && d.querySelector(".file-row").textContent.includes("Chapter_40_pages.pdf") &&
+      /\\d+(\\.\\d)? (KB|MB)/.test(d.querySelector(".file-row .mono").textContent) && !d.querySelector(".secondary-btn").disabled; })()`)));
+  await clickText("dialog .secondary-btn", "ยกเลิก");
+  await send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await sleep(1500);
+  check("AC-PDF-IMP-07 cancel: dialog closed, no notebook, no pdf:* keys", !(await dialogOpen()) && (await savedNbs()).length === nbs0 && (await pdfKeys()).length === keys0 && !(await evaluate("document.querySelector('.nb-title')")));
+
+  // AC-PDF-IMP-10: 40 pages → only the raw file + cover stored at import; pages rendered when opened; ≤ 5 bitmaps; freed on back
+  await pick("many");
+  check("AC-PDF-IMP-10 40-page import opens", await imported("Chapter 40 pages"));
+  const manyDoc = (await rawNb("Chapter 40 pages")).pages[0].pdf.docId;
+  const docKeys = async () => (await pdfKeys()).filter((k) => k.startsWith(`pdf:${manyDoc}:`));
+  check("AC-PDF-IMP-10 import stores raw + cover only", JSON.stringify((await docKeys()).sort()) === JSON.stringify([`pdf:${manyDoc}:p:0`, `pdf:${manyDoc}:raw`]), JSON.stringify(await docKeys()));
+  for (let i = 0; i < 8; i++) { await click("หน้าถัดไป"); await sleep(250); await bgLoaded(1123, 632); }
+  const lazyKeys = (await docKeys()).length, inMem = await bitmaps();
+  check("AC-PDF-IMP-10 after 8 page flips: pages cached lazily, 1–5 bitmaps in memory", lazyKeys >= 9 && lazyKeys <= 12 && inMem >= 1 && inMem <= 5, `(keys=${lazyKeys}, bitmaps=${inMem})`);
+  const t0 = Date.now();
+  await click("รายการหน้า 9/40");
+  await waitFor("document.querySelectorAll('.page-list canvas').length === 40");
+  const drawerMs = Date.now() - t0;
+  await sleep(2500);
+  const drawerKeys = (await docKeys()).length;
+  check("AC-PDF-IMP-10 page drawer opens fast, thumbnails lazy (not all 40 rendered)", drawerMs < 1500 && drawerKeys < 30, `(${drawerMs}ms, keys=${drawerKeys})`);
+  check("AC-PDF-IMP-03 drawer thumbnails keep the 16:9 shape", await evaluate("[...document.querySelectorAll('.page-list canvas')].every((c) => Math.abs(c.width / c.height - 1123 / 632) < 0.02)"));
+  await click("ปิด");
+  await back();
+  check("AC-PDF-IMP-10 back to library frees the page bitmaps", (await bitmaps()) === 0);
+  // AC-PDF-IMP-06: deleting the notebook removes every pdf:<docId>:* key
+  await click("เมนูสมุด Chapter 40 pages");
+  await clickText(".popover .menu-item", "ลบสมุด");
+  await clickText("dialog .destructive-btn", "ลบสมุด");
+  await sleep(400);
+  check("AC-PDF-IMP-06 delete notebook → its pdf:* keys gone, other PDFs kept", (await docKeys()).length === 0 && (await pdfKeys()).length === keys0, JSON.stringify(await docKeys()));
+
+  // AC-PDF-IMP-03/04/05: slides (16:9, 16:9, A4)
+  await clickText(".side-item", "Signals & Systems");
+  await pick("slides");
+  check("AC-PDF-IMP-03 slides import", await imported("Lecture Slides 16x9"));
+  let gp = await geoPage(1123, 632);
+  check("AC-PDF-IMP-03 16:9 page fits whole at 100%, above the bottom capsule", await evaluate(`(() => { const d = document.querySelector(".dock").getBoundingClientRect(), z = document.querySelector('[aria-label="รีเซ็ตซูม"]').textContent;
+    return z === "100%" && ${gp.left} >= ${gp.stage[0]} && ${gp.left + gp.w} <= ${gp.stage[2]} + 0.5 && ${gp.top} >= ${gp.stage[1]} && ${gp.top + gp.h} <= d.top; })()`));
+  check("AC-PDF-IMP-03 PDF page image drawn", await bgLoaded(1123, 632));
+  await pen(range(60, (t) => [2 + t * 1160, 520, 0.6]), gp); // left edge → past the right edge
+  await sleep(1200);
+  const edgePts = (await rawNb("Lecture Slides 16x9")).pages[0].strokes[0]?.pts ?? [];
+  const xs = edgePts.filter((_, i) => i % 3 === 0);
+  check("AC-PDF-IMP-03 ink reaches both edges of the slide, clamped to it", Math.min(...xs) <= 3 && Math.max(...xs) === 1123, `(${Math.min(...xs)}..${Math.max(...xs)})`);
+  // AC-PDF-IMP-04: highlighter over the black bar multiplies (text stays black); eraser / clear touch only ink
+  await click("ไฮไลต์");
+  await pen(range(30, (t) => [200 + t * 500, 142, 0.5]), gp);
+  await click("ปากกา");
+  await sleep(150);
+  check("AC-PDF-IMP-04 highlight over text: text stays black (multiply)", dark(await px(gp, 400, 142)), JSON.stringify(await px(gp, 400, 142)));
+  await pen(cursive(150, 380, 380), gp);
+  await click("ยางลบ");
+  await pen(range(20, (t) => [100 + t * 1000, 520, 0.5]), gp);
+  await click("ปากกา");
+  check("AC-PDF-IMP-04 eraser removes ink only, PDF still there", (await strokes()) === 2 && dark(await px(gp, 561, 142)) && (await bgLoaded(1123, 632)));
+  await click("เมนูเพิ่มเติม");
+  await clickText(".popover .menu-item", "ล้างเส้นทั้งหมดในหน้านี้");
+  await clickText("dialog .destructive-btn", "ล้างหน้า");
+  check("AC-PDF-IMP-04 clear page: strokes 0, PDF still drawn", (await strokes()) === 0 && dark(await px(gp, 900, 150)));
+  await click("ย้อนกลับ (Undo)");
+  check("AC-PDF-IMP-04 undo brings the ink back", (await strokes()) === 2);
+  await click("พื้นหลังกระดาษ");
+  check("AC-PDF-IMP-04 paper menu on a PDF page: note + options disabled", await evaluate(`(() => { const p = document.querySelector(".tb-right .popover");
+    return p.querySelector(".menu-note")?.textContent === "หน้านี้ใช้พื้นหลัง PDF ต้นฉบับ" && [...p.querySelectorAll(".menu-item")].length === 3 && [...p.querySelectorAll(".menu-item")].every((b) => b.disabled); })()`));
+  await shot("pdf-import-paper-menu.png");
+  await click("พื้นหลังกระดาษ");
+  await shot("pdf-import-editor-landscape.png");
+  // AC-PDF-IMP-05: dark mode keeps the PDF white and draws "primary" ink dark
+  await click("เมนูเพิ่มเติม");
+  await clickText(".popover .menu-item", "ธีมมืด");
+  await click("เมนูเพิ่มเติม");
+  await sleep(200);
+  await pen(range(40, (t) => [150 + t * 300, 560, 0.7]), gp);
+  await sleep(150);
+  check("AC-PDF-IMP-05 dark mode: PDF not inverted (white stays white)", white(await px(gp, 1100, 610)) && dark(await px(gp, 561, 142)), JSON.stringify(await px(gp, 1100, 610)));
+  check("AC-PDF-IMP-05 dark mode: primary ink drawn #181a20 on the PDF", JSON.stringify(await px(gp, 300, 560)) === "[24,26,32]", JSON.stringify(await px(gp, 300, 560)));
+  check("AC-PDF-IMP-05 black swatch shows #181a20 on a PDF page", (await evaluate("getComputedStyle(document.querySelector('[aria-label=\"สีดำ\"] i')).backgroundColor")) === "rgb(24, 26, 32)");
+  await shot("pdf-import-editor-dark.png");
+  await click("เมนูเพิ่มเติม");
+  await clickText(".popover .menu-item", "ธีมสว่าง");
+  await click("เมนูเพิ่มเติม");
+  // AC-PDF-IMP-03: page 3 is A4 portrait → refit to width; + adds a normal page with the last paper
+  await click("หน้าถัดไป"); await click("หน้าถัดไป");
+  check("AC-PDF-IMP-03 A4 page after slides: fit width again", await bgLoaded(794, 1123));
+  gp = await geoPage(794, 1123);
+  for (const y of [420, 470]) await pen(cursive(110, y, 520), gp);
+  await click("เพิ่มหน้าใหม่");
+  await click("พื้นหลังกระดาษ");
+  check("AC-PDF-IMP-04 + after a PDF page: normal page, paper choice enabled", (await evaluate("[...document.querySelectorAll('.tb-right .popover .menu-item')].every((b) => !b.disabled) && !document.querySelector('.menu-note')")));
+  await click("พื้นหลังกระดาษ");
+  await sleep(1200);
+  const added = (await rawNb("Lecture Slides 16x9")).pages[3];
+  check("AC-PDF-IMP-04 added page: no PDF, last paper (ruled), A4", !!added && !added.pdf && added.bg === "ruled" && added.w === undefined, JSON.stringify(added));
+  await click("หน้าก่อนหน้า");
+  await size(820, 1180);
+  await bgLoaded(794, 1123);
+  await sleep(300);
+  await shot("pdf-import-editor-portrait.png");
+  await click("หน้าก่อนหน้า");
+  gp = await geoPage(1123, 632);
+  check("AC-PDF-IMP-03 portrait screen: slide fits whole", gp.left >= gp.stage[0] && gp.left + gp.w <= gp.stage[2] + 0.5 && (await bgLoaded(1123, 632)));
+  await pen(cursive(150, 300, 500), gp);
+  await shot("pdf-import-editor-portrait-slide.png");
+  await size(1180, 820);
+  // AC-PDF-IMP-06: reload → notebook, PDF backgrounds and ink come back (page 2)
+  await sleep(1300);
+  await reload();
+  await makePdfs();
+  await openNb("Lecture Slides 16x9");
+  check("AC-PDF-IMP-06 after reload: page 2 with its ink and PDF background", (await evaluate("document.querySelector('.dock .ghost-btn').textContent")) === "2 / 4" && (await strokes()) === 1 && (await bgLoaded(1123, 632)));
+
+  // AC-PDF-IMP-09: export keeps the PDF + ink and each page's shape (16:9, 16:9, A4, A4)
+  await evaluate("(() => { const o = URL.createObjectURL; URL.createObjectURL = (b) => (window.__blob = b, o(b)); navigator.canShare = () => false; })()");
+  const exported = async () => {
+    await waitFor("window.__blob?.type === 'application/pdf'");
+    const b64 = await evaluate("window.__blob.arrayBuffer().then((a) => { let s = ''; const u = new Uint8Array(a); for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); window.__blob = null; return btoa(s); })");
+    return Buffer.from(b64, "base64");
+  };
+  const boxes = (buf) => [...buf.toString("latin1").matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => `${m[1]}x${m[2]}`).join(" ");
+  await click("ส่งออก PDF");
+  await sleep(250);
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  const all = await exported();
+  check("AC-PDF-IMP-09 whole notebook: 4 pages in their own shapes", boxes(all) === "841.94x473.8 841.94x473.8 595.28x841.89 595.28x841.89", boxes(all));
+  writeFileSync(join(dl, "pdf-import.pdf"), all);
+  spawnSync("sips", ["-s", "format", "png", "-Z", "1400", join(dl, "pdf-import.pdf"), "--out", join(OUT, "pdf-import-export-page1.png")]);
+  check("AC-PDF-IMP-09 exported page 1 rendered (sips)", existsSync(join(OUT, "pdf-import-export-page1.png")));
+  await sleep(300);
+  await click("ส่งออก PDF");
+  await sleep(250);
+  await clickText("dialog [role=radio]", "เฉพาะหน้าปัจจุบัน");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  const one = await exported();
+  check("AC-PDF-IMP-09 current page: 1 page 16:9", boxes(one) === "841.94x473.8", boxes(one));
+  // the exported slide = PDF background (black bar) + the ink drawn on page 2: read it back with the app's own pdf.js reader
+  const back1 = await evaluate(`(async () => { const bytes = Uint8Array.from(atob("${one.toString("base64")}"), (c) => c.charCodeAt(0));
+    const { readPdf } = await import("/src/pdfbg.ts"), { sizes, cover } = await readPdf(new File([bytes], "x.pdf"), new AbortController().signal, () => {});
+    const b = await createImageBitmap(cover), c = document.createElement("canvas"); c.width = b.width; c.height = b.height; const x = c.getContext("2d"); x.drawImage(b, 0, 0);
+    const at = (fx, fy) => [...x.getImageData(Math.round(fx * c.width), Math.round(fy * c.height), 1, 1).data];
+    const band = x.getImageData(Math.round(150 / 1123 * c.width), Math.round(282 / 632 * c.height), Math.round(500 / 1123 * c.width), Math.round(30 / 632 * c.height)).data;
+    let ink = 0; for (let i = 0; i < band.length; i += 4) if (band[i] + band[i + 1] + band[i + 2] < 150) ink++;
+    return { size: sizes[0], bar: at(0.5, 0.225), ink }; })()`);
+  check("AC-PDF-IMP-09 exported page = PDF background + ink", JSON.stringify(back1.size) === "[1123,632]" && dark(back1.bar) && back1.ink > 100, JSON.stringify(back1));
+  await sleep(300);
+  await back();
+
+  // AC-PDF-IMP-08: wrong / broken / locked / too big / too many pages / storage full → reason + เลือกไฟล์อื่น, nothing stored
+  const keys1 = (await pdfKeys()).length, nbs1 = (await savedNbs()).length;
+  const errCases = [
+    ["text", "ไม่สามารถเปิดไฟล์นี้ได้ — ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF ที่ถูกต้อง"],
+    ["broken", "ไม่สามารถเปิดไฟล์นี้ได้ — ไฟล์อาจเสียหายหรือไม่ใช่ไฟล์ PDF ที่ถูกต้อง"],
+    ["locked", "ไฟล์ PDF นี้ติดรหัสผ่าน — กรุณาปลดล็อกรหัสผ่านก่อนนำเข้า"],
+    ["big", "ไฟล์มีขนาด 51.0 MB เกินขนาดสูงสุดที่รองรับ (50 MB)"],
+    ["pages151", "ไฟล์นี้มี 151 หน้า เกินจำนวนสูงสุดที่รองรับ (150 หน้าต่อเล่ม) แนะนำให้แบ่งไฟล์ก่อนนำเข้า"],
+  ];
+  for (const [name, msg] of errCases) {
+    await pick(name);
+    const got = await errorText();
+    check(`AC-PDF-IMP-08 ${name}: error shown`, got === msg && (await evaluate("document.querySelector('dialog h2').textContent")) === "นำเข้า PDF ไม่สำเร็จ" &&
+      (await evaluate("[...document.querySelectorAll('dialog .actions > *')].map((b) => b.textContent).join('|')")) === "ปิด|เลือกไฟล์อื่น", got);
+    if (name === "locked") await shot("pdf-import-error-password.png");
+    if (name === "pages151") await shot("pdf-import-error-pages.png");
+    await clickText("dialog .secondary-btn", "ปิด");
+  }
+  await evaluate(`(() => { const real = IDBObjectStore.prototype.put; window.__realPut = real;
+    IDBObjectStore.prototype.put = function (v, k) { if (String(k).startsWith("pdf:")) throw new DOMException("disk full (test)", "QuotaExceededError"); return real.call(this, v, k); }; })()`);
+  await pick("week");
+  check("AC-PDF-IMP-08 storage full: quota message", (await errorText()) === "พื้นที่เก็บข้อมูลในเครื่องไม่พอสำหรับไฟล์นี้ — ลองลบสมุดที่ไม่ใช้แล้วลองใหม่");
+  await shot("pdf-import-error-quota.png");
+  await evaluate("IDBObjectStore.prototype.put = window.__realPut");
+  check("AC-PDF-IMP-08 errors left no notebook and no pdf:* keys", (await savedNbs()).length === nbs1 && (await pdfKeys()).length === keys1);
+  // เลือกไฟล์อื่น opens the picker from the error dialog → a good file imports
+  await pick("week", "dialog .pick input");
+  check("AC-PDF-IMP-08 เลือกไฟล์อื่น → import works", await imported("Week05 Fourier (4)"));
+  await back();
+
+  // drag & drop: overlay while dragging; several files → first one + toast
+  await drag(["week"], ["dragover"]);
+  await sleep(150);
+  check("drag & drop: overlay วางไฟล์ PDF เพื่อนำเข้า", (await evaluate("document.querySelector('.drop-zone')?.textContent ?? ''")) === "วางไฟล์ PDF เพื่อนำเข้า");
+  await shot("pdf-import-dragdrop.png");
+  await drag(["week"], ["dragleave"]);
+  await sleep(150);
+  check("drag & drop: overlay hides on leave", !(await evaluate("document.querySelector('.drop-zone')")));
+  await drag(["slides", "week"], ["dragover", "drop"]);
+  check("drag & drop: 2 files → toast + first file imported", (await waitFor("document.querySelector('.toast')?.textContent === 'นำเข้าทีละ 1 ไฟล์ — กำลังเปิด Lecture_Slides 16x9.pdf'", 3000)) && (await imported("Lecture Slides 16x9 (2)")));
+  await back();
+  // AC-PDF-IMP-06: deleting one PDF notebook keeps the others' files
+  const weekDoc = week.pages[0].pdf.docId;
+  await click("เมนูสมุด Week05 Fourier (2)");
+  await clickText(".popover .menu-item", "ลบสมุด");
+  await clickText("dialog .destructive-btn", "ลบสมุด");
+  await sleep(400);
+  await click("เมนูสมุด Week05 Fourier");
+  await clickText(".popover .menu-item", "ลบสมุด");
+  await clickText("dialog .destructive-btn", "ลบสมุด");
+  await sleep(400);
+  check("AC-PDF-IMP-06 delete → its pdf:* keys gone", !(await pdfKeys()).some((k) => k.startsWith(`pdf:${weekDoc}:`)) && (await pdfKeys()).length > 0);
+  await clickText(".side-item", "สมุดทั้งหมด");
+  await sleep(500);
+  await shot("pdf-import-library-landscape.png");
+  await size(820, 1180);
+  await sleep(500);
+  await shot("pdf-import-library-portrait.png");
+  await size(1180, 820);
 
   // BUG-25: the title clamp sits on an inner span (WebKit ignores -webkit-line-clamp on <button>)
   await openNb("Week 05");

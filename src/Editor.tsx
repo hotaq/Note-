@@ -1,5 +1,6 @@
-import { useEffect, useReducer, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import * as ink from "./ink";
+import * as pdfbg from "./pdfbg";
 import type { Bg, History, Notebook, Page, Stroke, Tool } from "./ink";
 import "./App.css";
 
@@ -33,6 +34,7 @@ const ICON: Record<string, string> = {
   book: "M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3V4zM5 17a3 3 0 013-3h11",
   download: "M12 4v11M7 10l5 5 5-5M5 20h14",
   share: "M12 15V3M8 7l4-4 4 4M5 11v9h14v-9",
+  import: "M14 3H6v18h12V7zM14 3v4h4M12 18v-7M9 14l3-3 3 3",
 };
 export const Icon = ({ name }: { name: string }) => (
   <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" className={name === "more" ? "dots" : undefined}>
@@ -97,11 +99,23 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
   }
 }
 
-// Draws one page in paper units (caller sets the transform)
-export function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, live: Stroke | null = null) {
-  const W = ink.PAGE_W, H = ink.PAGE_H;
-  ctx.fillStyle = css("--paper-bg");
+// PDF pages keep their own (white) colours in dark mode, so "primary" ink stays dark there (spec §3.3)
+export const PDF_INK = "#181a20";
+
+// Draws one page in paper units (caller sets the transform); bg = the PDF page image of an imported page
+export function drawPage(ctx: CanvasRenderingContext2D, page: Page, base: Css, live: Stroke | null = null, bg?: pdfbg.PageImage) {
+  const [W, H] = ink.pageSize(page), pdf = !!page.pdf;
+  const css: Css = pdf ? (n) => (n === "--ink-primary" ? PDF_INK : base(n)) : base;
+  ctx.fillStyle = pdf ? "#ffffff" : css("--paper-bg");
   ctx.fillRect(0, 0, W, H);
+  if (pdf && typeof bg === "object") ctx.drawImage(bg, 0, 0, W, H);
+  else if (pdf) {
+    ctx.fillStyle = "#9aa0ad";
+    ctx.font = `24px ${css("--font-sans")}`;
+    ctx.textAlign = "center";
+    ctx.fillText(bg === "error" ? "โหลดหน้า PDF ไม่สำเร็จ" : "กำลังโหลดหน้า...", W / 2, H / 2);
+    ctx.textAlign = "start";
+  }
   const line = (x1: number, y1: number, x2: number, y2: number, color: string, width: number) => {
     ctx.strokeStyle = css(color);
     ctx.lineWidth = width;
@@ -110,7 +124,8 @@ export function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, li
     ctx.lineTo(x2, y2);
     ctx.stroke();
   };
-  if (page.bg === "ruled") {
+  if (pdf) { /* the PDF is the background */ }
+  else if (page.bg === "ruled") {
     for (let y = 88; y < H; y += 36) line(0, y, W, y, "--paper-rule-line", 1);
     line(76, 0, 76, H, "--paper-margin-line", 1.2);
   } else if (page.bg === "grid") {
@@ -120,19 +135,36 @@ export function drawPage(ctx: CanvasRenderingContext2D, page: Page, css: Css, li
     for (let y = 120; y < H; y += 120) line(0, y, W, y, "--paper-grid-major", 1.2);
   }
   const all = live ? [...page.strokes, live] : page.strokes;
-  // Highlighter layer under the pen layer so ink never looks washed out
+  // Highlighter layer under the pen layer so ink never looks washed out; on a PDF it multiplies so text stays crisp
+  if (pdf) ctx.globalCompositeOperation = "multiply";
   for (const s of all) if (s.tool === "hl") drawStroke(ctx, s, css);
+  ctx.globalCompositeOperation = "source-over";
   for (const s of all) if (s.tool === "pen") drawStroke(ctx, s, css);
 }
 
 export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; width?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const [w, h] = ink.pageSize(page);
   useEffect(() => {
-    const s = (width / ink.PAGE_W) * DPR, ctx = ref.current!.getContext("2d")!;
-    ctx.setTransform(s, 0, 0, s, 0, 0);
-    drawPage(ctx, page, cssReader());
+    const c = ref.current!, ctx = c.getContext("2d")!, s = (width / w) * DPR;
+    let live = true;
+    const paint = (bg?: pdfbg.PageImage) => {
+      ctx.setTransform(s, 0, 0, s, 0, 0);
+      drawPage(ctx, page, cssReader(), null, bg);
+    };
+    paint();
+    if (!page.pdf) return;
+    // PDF pages: placeholder first, the image only once near the screen (a 100-page drawer stays fast)
+    const load = () => live && paint(pdfbg.pageImage(page.pdf!, load, false));
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && (io.disconnect(), load()), { rootMargin: "200px" });
+    io.observe(c);
+    return () => {
+      live = false;
+      io.disconnect();
+      pdfbg.forget(load);
+    };
   }, [page, ver, width]);
-  return <canvas ref={ref} width={width * DPR} height={Math.round((width * ink.PAGE_H * DPR) / ink.PAGE_W)} className="thumb" />;
+  return <canvas ref={ref} width={width * DPR} height={Math.round((width * h * DPR) / w)} className={page.pdf ? "thumb pdf" : "thumb"} />;
 }
 
 const PALM_PX = 80;
@@ -198,11 +230,11 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
     ctx.shadowBlur = 18 * DPR;
     ctx.shadowOffsetY = 4 * DPR;
-    ctx.fillStyle = css("--paper-bg");
-    ctx.fillRect(0, 0, ink.PAGE_W, ink.PAGE_H);
-    ctx.restore();
     const p = nb.pages[nb.current];
-    drawPage(ctx, p, css, cur.current.live);
+    ctx.fillStyle = css("--paper-bg");
+    ctx.fillRect(0, 0, ...ink.pageSize(p));
+    ctx.restore();
+    drawPage(ctx, p, css, cur.current.live, p.pdf && pdfbg.pageImage(p.pdf, onImage));
     const e = cur.current.eraser;
     if (e) {
       ctx.setLineDash([4 / s, 4 / s]);
@@ -218,14 +250,16 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const draw = () => {
     if (!raf.current) raf.current = requestAnimationFrame(() => { raf.current = 0; render(); });
   };
+  const onImage = useRef(() => draw()).current; // stable: a PDF page image has loaded
 
   function fitView() {
-    const v = view.current;
-    // v2: fit width, up to 860px wide in landscape (the stage already stops above the bottom capsule)
-    v.fit = (v.w >= 900 ? Math.min(860, v.w - 48) : v.w - 32) / ink.PAGE_W;
+    const v = view.current, [w, h] = ink.pageSize(nb.pages[nb.current]), wide = w > h;
+    // v2: fit width, up to 860px wide in landscape (the stage already stops above the bottom capsule);
+    // landscape pages (slides) fit whole and centred
+    v.fit = wide ? Math.min((v.w - (v.w >= 900 ? 48 : 32)) / w, (v.h - 32) / h) : (v.w >= 900 ? Math.min(860, v.w - 48) : v.w - 32) / w;
     v.zoom = 1;
-    v.ox = (v.w - ink.PAGE_W * v.fit) / 2;
-    v.oy = 16;
+    v.ox = (v.w - w * v.fit) / 2;
+    v.oy = wide ? (v.h - h * v.fit) / 2 : 16;
     bump();
     draw();
   }
@@ -296,7 +330,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   }
   function addSample(e: PointerEvent) {
     const c = cur.current, [x, y] = toPaper(local(e));
-    if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5);
+    if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5, ink.pageSize(c.page!));
     if (!c.before) return; // pen held off the paper: active (blocks touch) but draws nothing
     const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
     c.eraser = [x, y, r];
@@ -306,7 +340,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     e.preventDefault();
     if (cur.current.id !== null) endDraw(); // a new pointer finishes the previous gesture
     const [x, y] = toPaper(local(e));
-    const onSheet = ink.onPaper(x, y); // ink starts only on the sheet
+    const onSheet = ink.onPaper(x, y, ink.pageSize(page)); // ink starts only on the sheet
     capture(e.pointerId);
     cur.current = {
       ...IDLE, id: e.pointerId, type: e.pointerType, page,
@@ -410,11 +444,14 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   // edit=true when pages were added/removed (counts as "แก้ไขล่าสุด"); plain navigation is not an edit
   const goPage = (i: number, edit = false) => {
     if (cur.current.id !== null) endDraw(); // finish ink on the page it was drawn on
+    const size = String(ink.pageSize(page));
     nb.current = ink.clamp(i, 0, nb.pages.length - 1);
+    if (String(ink.pageSize(nb.pages[nb.current])) !== size) fitView(); // slide ↔ A4: refit
     changed(true, edit);
   };
   const addPage = () => {
-    nb.pages.push(ink.newPage(page.bg));
+    // after a PDF page: a normal sheet with the last paper chosen (spec §3.3)
+    nb.pages.push(ink.newPage(page.pdf ? ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)) : page.bg));
     goPage(nb.pages.length - 1, true);
   };
   const deletePage = () =>
@@ -485,8 +522,18 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", hideNow);
       flush();
+      pdfbg.releaseAll(); // free PDF page bitmaps + the pdf.js document
     };
   }, []);
+
+  // PDF: load the neighbours in the background (the current page is requested last = served first)
+  useEffect(() => {
+    pdfbg.forget(onImage); // pages flipped past are no longer needed
+    for (const i of [nb.current + 1, nb.current - 1, nb.current]) {
+      const ref = nb.pages[i]?.pdf;
+      if (ref) pdfbg.pageImage(ref, onImage);
+    }
+  }, [nb.current]);
 
   useEffect(() => draw(), [theme]);
 
@@ -529,7 +576,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const inkOf = (t: "pen" | "hl") => `var(--${t === "hl" ? "hl" : "ink"}-${colors[t]})`;
 
   return (
-    <div className="editor">
+    <div className="editor" style={page.pdf ? ({ "--ink-primary": PDF_INK } as CSSProperties) : undefined}>
       <header className="topbar">
         <div className="tb-left">
           <button className="icon-btn" onClick={goLibrary} aria-label="กลับไปไลบรารี"><Icon name="back" /></button>
@@ -583,8 +630,9 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           {anchor("paper",
             <button className="icon-btn" aria-label="พื้นหลังกระดาษ" onClick={() => setPop(pop === "paper" ? null : "paper")}><Icon name="paper" /></button>,
             <div className="popover menu right" data-pop role="menu">
+              {page.pdf && <p className="menu-note">หน้านี้ใช้พื้นหลัง PDF ต้นฉบับ</p>}
               {(Object.keys(BG_LABEL) as Bg[]).map((b) => (
-                <button key={b} className="menu-item" aria-pressed={page.bg === b}
+                <button key={b} className="menu-item" aria-pressed={!page.pdf && page.bg === b} disabled={!!page.pdf}
                   onClick={() => { page.bg = b; localStorage.setItem(ink.LAST_BG_KEY, b); setPop(null); changed(); }}>{BG_LABEL[b]}</button>
               ))}
             </div>,

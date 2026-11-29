@@ -3,9 +3,10 @@ import * as ink from "./ink";
 import type { Notebook, Page, Subject } from "./ink";
 import { invoke } from "@tauri-apps/api/core";
 import * as db from "./db";
-import { jpegPdf, pdfFileName } from "./pdf";
+import { A4_PT, jpegPdf, pdfFileName } from "./pdf";
+import * as pdfbg from "./pdfbg";
 import Editor, { cssReader, drawPage, Icon, type Css } from "./Editor";
-import Library from "./Library";
+import Library, { PickPdf } from "./Library";
 import "./App.css";
 
 const THEME_KEY = "cedt-notes:theme";
@@ -24,7 +25,7 @@ function Dialog({ onClose, busy = false, children }: { onClose: () => void; busy
   );
 }
 
-// ---- PDF export (spec §4.6): each page drawn with the editor's drawPage, embedded as a JPEG on an A4 page ----
+// ---- PDF export (spec §4.6): each page drawn with the editor's drawPage, embedded as a JPEG page of the same shape ----
 const PDF_SCALE = 2;
 async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean }, onPage: (i: number) => void) {
   const light = document.createElement("div"); // [data-theme="light"] subtree: light ink/paper colors even in dark mode
@@ -33,19 +34,20 @@ async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean 
   try {
     const base = cssReader(opts.white ? light : undefined);
     const css: Css = opts.white ? (n) => (n === "--paper-bg" ? "#ffffff" : base(n)) : base;
-    const c = document.createElement("canvas");
-    c.width = Math.round(ink.PAGE_W * PDF_SCALE);
-    c.height = Math.round(ink.PAGE_H * PDF_SCALE);
-    const ctx = c.getContext("2d")!;
+    const c = document.createElement("canvas"), ctx = c.getContext("2d")!;
     const out = [];
-    for (const [i, page] of pages.entries()) {
+    for (const [i, page] of pages.entries()) { // one page at a time (iPad memory)
       onPage(i + 1);
       await new Promise((r) => setTimeout(r)); // let the progress bar paint
+      const [w, h] = ink.pageSize(page), bg = page.pdf && await pdfbg.loadImage(page.pdf);
+      if (page.pdf && !bg) throw new Error(`โหลดหน้า PDF ต้นฉบับ (หน้า ${i + 1}) ไม่ได้`);
+      c.width = Math.round(w * PDF_SCALE);
+      c.height = Math.round(h * PDF_SCALE);
       ctx.setTransform(PDF_SCALE, 0, 0, PDF_SCALE, 0, 0);
-      drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css);
+      drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css, null, bg || undefined);
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.9));
       if (!blob) throw new Error("แปลงหน้าเป็นภาพไม่ได้");
-      out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height });
+      out.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height, pt: [(w / ink.PAGE_W) * A4_PT[0], (h / ink.PAGE_H) * A4_PT[1]] });
     }
     return jpegPdf(out);
   } finally {
@@ -144,6 +146,28 @@ function ExportDialog({ nb, subjectName, onClose, onDone }: { nb: Notebook; subj
   );
 }
 
+// ---- PDF import (spec §3.2): progress with cancel, or the reason it failed ----
+type Imp = { name: string; size: number; text?: string; at?: number; of?: number; committing?: boolean; error?: string };
+function ImportDialog({ imp, onClose, onFile }: { imp: Imp; onClose: () => void; onFile: (files: File[]) => void }) {
+  const size = imp.size >= 1048576 ? `${(imp.size / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(imp.size / 1024))} KB`;
+  // Esc / ยกเลิก cancel the import (nothing is stored until the last step); locked only while committing
+  return (
+    <Dialog onClose={onClose} busy={!!imp.committing}>
+      <form method="dialog">
+        <h2>{imp.error ? "นำเข้า PDF ไม่สำเร็จ" : "กำลังนำเข้า PDF"}</h2>
+        <p className="file-row"><span>{imp.name}</span><span className="mono">{size}</span></p>
+        {imp.error ? <p className="error-box" role="alert">{imp.error}</p> : (
+          <div className="progress stack" role="status"><progress value={imp.at} max={imp.of} />{imp.text}</div>
+        )}
+        <div className="actions">
+          <button className="secondary-btn" disabled={imp.committing}>{imp.error ? "ปิด" : "ยกเลิก"}</button>
+          {imp.error && <PickPdf className="primary-btn" onFile={onFile}>เลือกไฟล์อื่น</PickPdf>}
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
 function SubjectDialog({ subject, onSave, onClose }: { subject?: Subject; onSave: (name: string, color: string) => void; onClose: () => void }) {
   const [name, setName] = useState(subject?.name ?? "");
   const [color, setColor] = useState(subject?.color ?? "blue");
@@ -227,9 +251,19 @@ export default function App() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [toast, setToast] = useState("");
   const creating = useRef(false); // Quick Create in flight: a second tap must not make a duplicate (BUG-29)
+  const [imp, setImp] = useState<Imp | null>(null);
+  const importing = useRef<AbortController | null>(null);
 
   useEffect(() => {
     db.load().then(setData, (e) => setLoadError(String(e)));
+    // a file dropped anywhere else must not make the web view navigate to it (the app would be gone)
+    const stop = (e: DragEvent) => e.preventDefault();
+    window.addEventListener("dragover", stop);
+    window.addEventListener("drop", stop);
+    return () => {
+      window.removeEventListener("dragover", stop);
+      window.removeEventListener("drop", stop);
+    };
   }, []);
   useEffect(() => {
     if (!toast) return;
@@ -294,6 +328,38 @@ export default function App() {
     });
     creating.current = false;
   };
+  // Import PDF (AC-PDF-IMP-02..08): always a new notebook, 1 PDF page = 1 page, filtered subject, title from the file.
+  // The file, the cover image and the notebook are written in one transaction: cancel / failure leave nothing behind.
+  const importPdf = async (files: File[]) => {
+    const file = files[0];
+    if (!file || (importing.current && !importing.current.signal.aborted)) return;
+    if (files.length > 1) setToast(`นำเข้าทีละ 1 ไฟล์ — กำลังเปิด ${file.name}`);
+    const job = (importing.current = new AbortController()), base = { name: file.name, size: file.size };
+    setImp(base);
+    try {
+      const { sizes, cover } = await pdfbg.readPdf(file, job.signal, (text, at, of) => !job.signal.aborted && setImp({ ...base, text, at, of }));
+      if (job.signal.aborted) return;
+      const subject = subjects.find((s) => s.id === filter) ?? null, docId = crypto.randomUUID();
+      const nb = ink.newNotebook(crypto.randomUUID(), ink.pdfTitle(file.name, notebooks.map((n) => n.title)), subject?.id ?? null);
+      nb.pages = sizes.map(([w, h], pageIndex) => ({ bg: "blank", strokes: [], w, h, pdf: { docId, pageIndex } }));
+      setImp({ ...base, text: "กำลังสร้างพรีวิวและบันทึก...", at: 1, of: 1, committing: true });
+      await db.write([[`pdf:${docId}:raw`, file], [`pdf:${docId}:p:0`, cover], [db.nbKey(nb.id), nb]]);
+      notebooks.push(nb);
+      setData({ subjects, notebooks: [...notebooks] });
+      setOpenId(nb.id);
+      setImp(null);
+    } catch (e) {
+      if (job.signal.aborted) return;
+      const quota = (e as Error)?.name === "QuotaExceededError";
+      setImp({ ...base, error: quota ? ink.PDF_ERR.quota : e instanceof Error ? e.message : String(e) });
+    } finally {
+      if (importing.current === job) importing.current = null;
+    }
+  };
+  const closeImport = () => {
+    importing.current?.abort();
+    setImp(null);
+  };
   const saveNotebook = (nb: Notebook, f: NbForm) => {
     const updated = { ...nb, title: f.title, subjectId: f.subjectId, updatedAt: Date.now() };
     persist([[db.nbKey(nb.id), updated]], [], () => Object.assign(nb, updated)); // same object the editor holds
@@ -303,10 +369,16 @@ export default function App() {
       kind: "confirm",
       text: `ลบสมุด "${nb.title}" (${nb.pages.length} หน้า)? ย้อนกลับไม่ได้`,
       ok: "ลบสมุด",
-      run: () => persist([], [db.nbKey(nb.id)], () => {
-        notebooks.splice(notebooks.indexOf(nb), 1);
-        db.dropPending(nb.id); // a stale unload stash must not bring it back
-      }),
+      run: async () => {
+        try {
+          await db.deleteNotebook(nb.id, notebooks.filter((n) => n !== nb)); // + its PDF files (AC-PDF-IMP-06)
+          notebooks.splice(notebooks.indexOf(nb), 1);
+          db.dropPending(nb.id); // a stale unload stash must not bring it back
+          setData({ subjects, notebooks: [...notebooks] });
+        } catch (e) {
+          setToast(`บันทึกไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      },
     });
 
   const open = notebooks.find((n) => n.id === openId);
@@ -324,6 +396,7 @@ export default function App() {
         <Library subjects={subjects} notebooks={notebooks} filter={filter} setFilter={setFilter} theme={theme} toggleTheme={toggleTheme}
           onOpen={setOpenId}
           onNewNotebook={quickCreate}
+          onImport={importPdf}
           onEditNotebook={(nb) => setModal({ kind: "notebook", nb })}
           onExportNotebook={(nb) => setModal({ kind: "export", nb })}
           onDeleteNotebook={deleteNotebook}
@@ -353,6 +426,7 @@ export default function App() {
           </form>
         </Dialog>
       )}
+      {imp && <ImportDialog imp={imp} onClose={closeImport} onFile={importPdf} />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </>
   );
