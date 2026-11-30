@@ -618,13 +618,14 @@ try {
     const fit = wide ? Math.min((r.width - (land ? 48 : 32)) / ${w}, (r.height - 32) / ${h}) : (land ? Math.min(860, r.width - 48) : r.width - 32) / ${w};
     return { left: r.left + (r.width - ${w} * fit) / 2, top: r.top + (wide ? (r.height - ${h} * fit) / 2 : 16), fit, w: ${w} * fit, h: ${h} * fit, stage: [r.left, r.top, r.right, r.bottom] }; })()`);
   const px = (gp, x, y) => evaluate(`(() => { const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), d = c.width / r.width;
-    return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data].slice(0, 3); })()`);
+    return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data]; })()`); // [r, g, b, a]
   // waits until the canvas box is the same for 3 frames in a row (max 2 s): the editor refits the page in a
   // ResizeObserver callback, which can run a frame after layout, so a pen stroke sent earlier lands off by the change
   const settled = () => evaluate(`new Promise((res) => { const c = document.querySelector('canvas'), t = performance.now(); let last = "", same = 0;
     const tick = () => { const r = c.getBoundingClientRect(), k = [r.left, r.top, r.width, r.height].join(); same = k === last ? same + 1 : 0; last = k;
-      if (same >= 3 || performance.now() - t > 2000) res(Math.round(performance.now() - t)); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
-  const dark = (rgb) => rgb[0] + rgb[1] + rgb[2] < 90;
+      if (same >= 3 || performance.now() - t > 2000) res({ ms: Math.round(performance.now() - t), stable: same >= 3, box: k }); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
+  // dark = opaque and near black: a transparent pixel ([0, 0, 0, 0], nothing drawn) is not dark
+  const dark = (c) => c.length === 4 && c[3] >= 250 && c[0] + c[1] + c[2] < 90;
   const white = (rgb) => rgb.every((v) => v > 235);
   // the PDF page is rendered by pdf.js and cached with canvas.toBlob, which Chrome runs in idle time: slow on a runner, allow 30 s
   const bgLoaded = async (w, h) => { const gp = await geoPage(w, h); for (let i = 0; i < 300 && !dark(await px(gp, w * 0.5, h * 0.225)); i++) await sleep(100); return dark(await px(gp, w * 0.5, h * 0.225)); };
@@ -730,7 +731,8 @@ try {
   check("AC-PDF-IMP-03 16:9 page fits whole at 100%, above the bottom capsule", await evaluate(`(() => { const d = document.querySelector(".dock").getBoundingClientRect(), z = document.querySelector('[aria-label="รีเซ็ตซูม"]').textContent;
     return z === "100%" && ${gp.left} >= ${gp.stage[0]} && ${gp.left + gp.w} <= ${gp.stage[2]} + 0.5 && ${gp.top} >= ${gp.stage[1]} && ${gp.top + gp.h} <= d.top; })()`));
   check("AC-PDF-IMP-03 PDF page image drawn", await bgLoaded(1123, 632));
-  await settled(); gp = await geoPage(1123, 632); // measure right before drawing (issue #36: once off by 24 page units)
+  const st = await settled(); gp = await geoPage(1123, 632); // measure right before drawing (issue #36: once off by 24 page units)
+  check("AC-PDF-IMP-03 page layout settled before drawing", st.stable, st.stable ? `(${st.ms} ms)` : `(still moving after ${st.ms} ms, canvas ${st.box})`);
   const box = await evaluate("(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); })()");
   await pen(range(60, (t) => [2 + t * 1160, 520, 0.6]), gp); // left edge → past the right edge
   await sleep(1200);
@@ -769,7 +771,7 @@ try {
   await pen(range(40, (t) => [150 + t * 300, 560, 0.7]), gp);
   await sleep(150);
   check("AC-PDF-IMP-05 dark mode: PDF not inverted (white stays white)", white(await px(gp, 1100, 610)) && dark(await px(gp, 561, 142)), JSON.stringify(await px(gp, 1100, 610)));
-  check("AC-PDF-IMP-05 dark mode: primary ink drawn #181a20 on the PDF", JSON.stringify(await px(gp, 300, 560)) === "[24,26,32]", JSON.stringify(await px(gp, 300, 560)));
+  check("AC-PDF-IMP-05 dark mode: primary ink drawn #181a20 on the PDF", JSON.stringify(await px(gp, 300, 560)) === "[24,26,32,255]", JSON.stringify(await px(gp, 300, 560)));
   check("AC-PDF-IMP-05 black swatch shows #181a20 on a PDF page", (await evaluate("getComputedStyle(document.querySelector('[aria-label=\"สีดำ\"] i')).backgroundColor")) === "rgb(24, 26, 32)");
   // BUG-35 (UX/UI): every pen colour uses the light palette on a PDF page; the black swatch gets a light ring
   const inks = await evaluate(`["น้ำเงิน", "แดง", "เขียว", "ม่วง"].map((c) => getComputedStyle(document.querySelector('[aria-label="สี' + c + '"] i')).backgroundColor).join("|")`);
@@ -777,7 +779,7 @@ try {
   await click("สีน้ำเงิน");
   await pen(range(40, (t) => [150 + t * 300, 590, 0.7]), gp);
   await sleep(150);
-  check("BUG-35 blue ink drawn #3b5bdb on the PDF in dark mode", JSON.stringify(await px(gp, 300, 590)) === "[59,91,219]", JSON.stringify(await px(gp, 300, 590)));
+  check("BUG-35 blue ink drawn #3b5bdb on the PDF in dark mode", JSON.stringify(await px(gp, 300, 590)) === "[59,91,219,255]", JSON.stringify(await px(gp, 300, 590)));
   await click("สีดำ");
   check("BUG-35 black swatch has a light ring on the dark toolbar", (await evaluate("getComputedStyle(document.querySelector('[aria-label=\"สีดำ\"] i')).boxShadow")).includes("rgba(255, 255, 255, 0.55)"));
   await shot("pdf-import-editor-dark.png");
@@ -843,7 +845,7 @@ try {
     const b = await createImageBitmap(cover), c = document.createElement("canvas"); c.width = b.width; c.height = b.height; const x = c.getContext("2d"); x.drawImage(b, 0, 0);
     const at = (fx, fy) => [...x.getImageData(Math.round(fx * c.width), Math.round(fy * c.height), 1, 1).data];
     const band = x.getImageData(Math.round(150 / 1123 * c.width), Math.round(282 / 632 * c.height), Math.round(500 / 1123 * c.width), Math.round(30 / 632 * c.height)).data;
-    let ink = 0; for (let i = 0; i < band.length; i += 4) if (band[i] + band[i + 1] + band[i + 2] < 150) ink++;
+    let ink = 0; for (let i = 0; i < band.length; i += 4) if (band[i + 3] >= 250 && band[i] + band[i + 1] + band[i + 2] < 150) ink++; // opaque dark pixels only
     return { size: sizes[0], bar: at(0.5, 0.225), ink }; })()`);
   check("AC-PDF-IMP-09 exported page = PDF background + ink", JSON.stringify(back1.size) === "[1123,632]" && dark(back1.bar) && back1.ink > 100, JSON.stringify(back1));
   await sleep(300);
