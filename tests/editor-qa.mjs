@@ -325,8 +325,8 @@ try {
     const g = await geo();
     await finger([500, 500], [600, 600]);
     check("one finger adds no stroke", (await strokes()) === 0);
-    await finger([500, 500], [600, 600], 50);
-    check("palm-size (100px) contact adds no stroke", (await strokes()) === 0);
+    await finger([500, 500], [600, 600], 90);
+    check("palm-size (180px) contact adds no stroke", (await strokes()) === 0);
     await click("รีเซ็ตซูม");
     // palm lands and moves while the pen is writing
     await penEvt("mousePressed", at(g, [100, 200]), 0.5);
@@ -1790,12 +1790,12 @@ try {
     check("injected long title: saving it unchanged keeps it", untouched);
   }, wipe);
 
-  // ======== PR #12: iPad (iOS WebKit reports a fingertip as ~40px; spec 4.2 palm cut-off is now > 80px) ========
+  // ======== PR #12: iPad (fingertips report 40px in the simulator, 62.6–125.1px on a real iPad; palm cut-off is > 150px) ========
   const raw = (type, pts) => send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y, id, r]) => ({ x, y, id, radiusX: r, radiusY: r })) });
   // how far the paper moved on screen, read back from where a pen dot at the un-panned (300,300) lands
   const offset = async () => { await pen([[300, 300], [301, 300]]); await waitSaved(); const g = await geo(), k = (await saved()).pages[0].strokes.at(-1).pts; return [Math.round((300 - k[0]) * g.fit), Math.round((300 - k[1]) * g.fit)]; };
 
-  for (const [r, moves] of [[20, true], [40, true], [41, false], [50, false]]) {
+  for (const [r, moves] of [[20, true], [62.6, true], [75, true], [76, false], [90, false]]) {
     await section(`PR12 finger drawing off: ${2 * r}px contact ${moves ? "pans" : "is ignored"}`, async () => {
       await finger([500, 400], [560, 470], r);
       const none = (await strokes()) === 0, d = await offset();
@@ -1811,12 +1811,12 @@ try {
     await toggleFinger();
     await finger([400, 400], [600, 400], 20);
     check("40px finger draws one stroke", (await strokes()) === 1);
-    await finger([400, 500], [600, 500], 50);
-    check("100px palm draws nothing", (await strokes()) === 1);
-    await raw("touchStart", [[800, 700, 1, 50]]); await raw("touchStart", [[800, 700, 1, 50], [400, 600, 2, 20]]);
-    for (let i = 1; i <= 8; i++) await raw("touchMove", [[800, 700, 1, 50], [400 + i * 25, 600, 2, 20]]);
+    await finger([400, 500], [600, 500], 90);
+    check("180px palm draws nothing", (await strokes()) === 1);
+    await raw("touchStart", [[800, 700, 1, 90]]); await raw("touchStart", [[800, 700, 1, 90], [400, 600, 2, 20]]);
+    for (let i = 1; i <= 8; i++) await raw("touchMove", [[800, 700, 1, 90], [400 + i * 25, 600, 2, 20]]);
     await raw("touchEnd", []); await sleep(200);
-    check("resting 100px palm + 40px finger: only the finger writes", (await strokes()) === 2, `strokes=${await strokes()}`);
+    check("resting 180px palm + 40px finger: only the finger writes", (await strokes()) === 2, `strokes=${await strokes()}`);
     await click("ยางลบ"); await finger([500, 370], [500, 430], 20);
     check("40px finger erases a stroke with the eraser", (await strokes()) === 1, `strokes=${await strokes()}`);
   });
@@ -1828,7 +1828,7 @@ try {
     const k = (await saved()).pages[0].strokes, ys = k.flatMap((x) => x.pts.filter((_, i) => i % 3 === 1));
     check("40px touch during pen: one clean stroke, paper does not move", k.length === 1 && ys.every((y) => Math.abs(y - 200) < 1), `strokes=${k.length}`);
   });
-  // palm edge that rests BEFORE the Pencil lands: allowed by the 80px rule, reported for tuning on a real iPad
+  // palm edge that rests BEFORE the Pencil lands: allowed by the 150px rule, reported for tuning on a real iPad
   for (const finger_on of [false, true]) {
     await section(`PR12 info: 60px palm edge rests before the pen, finger drawing ${finger_on ? "on" : "off"}`, async () => {
       if (finger_on) await toggleFinger();

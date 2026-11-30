@@ -198,7 +198,7 @@ try {
   for (let i = 1; i <= 10; i++) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: tp(300 + i * 5, 500 + i * 8) });
   await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   check("touch adds no stroke (palm rejection)", (await strokes()) === drawn);
-  // iOS fingertips are ~40px wide: with finger drawing on they draw; a palm-sized (100px) contact never does
+  // fingertips are 40px (simulator) to 125px (real iPad) wide: with finger drawing on they draw; a palm (180px) never does
   const swipe = async (r, y) => {
     const p = (x) => [{ x, y, radiusX: r, radiusY: r, id: 1 }];
     await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: p(400) });
@@ -210,8 +210,8 @@ try {
   await click("เมนูเพิ่มเติม");
   await swipe(20, 520);
   check("finger draw: 40px fingertip (iOS size) draws", (await strokes()) === drawn + 1);
-  await swipe(50, 560);
-  check("finger draw: 100px palm ignored", (await strokes()) === drawn + 1);
+  await swipe(90, 560);
+  check("finger draw: 180px palm ignored", (await strokes()) === drawn + 1);
   await click("ย้อนกลับ (Undo)");
   await click("เมนูเพิ่มเติม");
   await evaluate("document.querySelector('.menu-item.switch').click()");
@@ -224,6 +224,25 @@ try {
   const zoomTxt = await evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent");
   check("pinch zoom clamps at 400%", zoomTxt === "400%", `(${zoomTxt})`);
   check("pinch adds no stroke", (await strokes()) === drawn);
+  // iPad pinch bug: real iPad fingers report 62.6–125.1px; the old 80px palm cut-off dropped them, so pinch never zoomed
+  const zoomNow = async () => parseInt(await evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent"));
+  const fingers = (d) => [{ x: 600 - d, y: 450, radiusX: 41.7, radiusY: 41.7, id: 1 }, { x: 600 + d, y: 450, radiusX: 62.6, radiusY: 62.6, id: 2 }];
+  const pinch = async (from, to, end = "touchEnd") => {
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(from) });
+    for (let d = from + 5; d <= to; d += 5) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(d) });
+    await send("Input.dispatchTouchEvent", { type: end, touchPoints: [] });
+  };
+  await click("รีเซ็ตซูม");
+  await pinch(60, 120);
+  const z2 = await zoomNow();
+  check("pinch with iPad-size fingers (83 + 125px) zooms 2x", Math.abs(z2 - 200) <= 8, `(${z2}%)`);
+  // iOS can cancel touches mid-gesture (pointercancel): the next pinch must still start clean
+  await click("รีเซ็ตซูม");
+  await pinch(60, 90, "touchCancel");
+  await pinch(60, 120);
+  const z3 = await zoomNow();
+  check("pinch after a cancelled pinch zooms on from 150% to 300%", Math.abs(z3 - 300) <= 12, `(${z3}%)`);
+  check("iPad-size pinches add no stroke", (await strokes()) === drawn);
   await send("Emulation.setTouchEmulationEnabled", { enabled: false });
   await click("รีเซ็ตซูม");
 
