@@ -10,7 +10,7 @@
   body { margin:0; padding:28px; font:14px/1.45 -apple-system,"SF Pro Text","Noto Sans Thai",sans-serif; color:#181a20; background:#fff; }
   h1 { font-size:20px; margin:0 0 4px; } .sub { color:#6b7180; margin:0 0 20px; }
   h2 { font-size:14px; margin:22px 0 8px; color:#454b58; }
-  .stage { padding:18px 20px; border-radius:16px; background:#eeeff3; display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
+  .stage { padding:30px 20px 18px; border-radius:16px; background:#eeeff3; display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
   .stage.dark { background:#0c0e13; }
   .cap { display:inline-flex; align-items:center; gap:2px; padding:4px; border-radius:999px; background:var(--cap); color:var(--t2); position:relative; }
   .b { width:44px; height:44px; display:grid; place-items:center; border-radius:12px; position:relative; }
@@ -44,7 +44,7 @@
   <symbol id="pen" viewBox="0 0 24 24"><path d="M5 19l1.2-4.6L16.5 4.1a2 2 0 012.9 2.9L9.1 17.3 5 19z M14.5 6l3 3"/></symbol>
   <symbol id="hl" viewBox="0 0 24 24"><path d="M7 15l-2 4h4l1-1 M7 15l8.5-8.5a2 2 0 012.8 0l.7.7a2 2 0 010 2.8L10.5 18.5 M7 15l3.5 3.5"/></symbol>
   <symbol id="eraser" viewBox="0 0 24 24"><path d="M8 19h11 M5.4 14.6l8.2-8.2a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H8.8z M9.5 10.5l5 5"/></symbol>
-  <symbol id="width" viewBox="0 0 24 24"><path d="M5 7h14" stroke-width="1.2"/><path d="M5 12h14" stroke-width="2.2"/><path d="M5 17.5h14" stroke-width="3.6"/></symbol>
+  <symbol id="width" viewBox="0 0 24 24"><path d="M6 5.5h12" stroke-width="1"/><path d="M6 10.5h12" stroke-width="2.6"/><path d="M6 17h12" stroke-width="5"/></symbol>
   <symbol id="chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none"/></symbol>
 </defs></svg>
 
@@ -69,7 +69,7 @@
     </div>
     <div class="tag">ปกติ: 8 ปุ่ม · กว้างราว 370px (เดิม ~540px)</div>
   </div>
-  <div style="position:relative;padding-bottom:70px">
+  <div style="position:relative;padding-bottom:110px">
     <div class="cap">
       <span class="b"><svg><use href="#undo"/></svg></span><span class="b dis"><svg><use href="#redo"/></svg></span>
       <span class="sep"></span>
@@ -79,7 +79,7 @@
       <span class="sep"></span>
       <span class="b"><svg><use href="#width"/></svg></span>
       <span class="b on"><span class="sw" style="background:#3b5bdb"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
-      <div class="pop" style="right:-20px">
+      <div class="pop" style="right:-20px;top:auto;bottom:-70px">
         <span class="b"><span class="sw" style="background:#181a20"></span></span>
         <span class="b on"><span class="sw" style="background:#3b5bdb"></span></span>
         <span class="b"><span class="sw" style="background:#e03131"></span></span>
@@ -87,7 +87,7 @@
         <span class="b"><span class="sw" style="background:#7950f2"></span></span>
       </div>
     </div>
-    <div class="tag" style="position:absolute;bottom:0">แตะวงสี → จานสีลอยใต้ปุ่ม แตะสี = เลือกแล้วปิดทันที</div>
+    <div class="tag" style="position:absolute;top:-22px;left:0">แตะวงสี → จานสีลอยใต้ปุ่ม แตะสี = เลือกแล้วปิดทันที</div>
   </div>
   <div style="position:relative;padding-bottom:200px">
     <div class="cap">
@@ -102,7 +102,7 @@
         <span class="row"><i style="height:6px"></i><small>6</small></span>
       </div>
     </div>
-    <div class="tag" style="position:absolute;bottom:0">แตะปุ่มขนาด → เลือกจากภาพเส้น (ตัวเลขเล็กเป็นตัวช่วย)</div>
+    <div class="tag" style="position:absolute;top:-22px;left:0;white-space:nowrap">แตะปุ่มขนาด → เลือกจากภาพเส้น (ตัวเลขเล็กเป็นตัวช่วย)</div>
   </div>
 </div>
 
