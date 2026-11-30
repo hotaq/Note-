@@ -1,6 +1,7 @@
 // Smoke test: drives the Library + Editor in headless Chrome over CDP with real pen/touch input and saves screenshots.
 // Usage: npm run dev (port 1420), then: node tests/editor-smoke.mjs docs/screenshots
 import { spawn, spawnSync } from "node:child_process";
+import { newTarget, watchExit } from "./devtools.mjs";
 import { writeFileSync, mkdtempSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,6 +19,7 @@ const chrome = spawn(process.env.CHROME_PATH ?? "/Applications/Google Chrome.app
   "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "cdp-"))}`,
   "--no-first-run", "--hide-scrollbars", "about:blank",
 ], { stdio: "ignore" });
+const chromeState = watchExit(chrome);
 
 let ws, seq = 0;
 const pending = new Map();
@@ -34,11 +36,8 @@ const results = [];
 const check = (name, ok, detail = "") => { results.push(`${ok ? "PASS" : "FAIL"} ${name} ${detail}`); };
 
 try {
-  let target;
-  for (let i = 0; i < 40 && !target; i++) {
-    await sleep(250);
-    try { target = await (await fetch(`http://127.0.0.1:${PORT}/json/new?${URL}`, { method: "PUT" })).json(); } catch {}
-  }
+  const { target, ms } = await newTarget(PORT, URL, chromeState);
+  console.log(`INFO chrome ready — ${ms} ms`);
   ws = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r));
   ws.addEventListener("message", (m) => {

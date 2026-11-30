@@ -59,13 +59,17 @@ jobs:
             *.log
           retention-days: 7
 
-  # Full QA run (~22 min). Non-blocking until the flaky BUG-36 check (issue #19) and the
-  # Linux PDF-export download checks are fixed; results stay visible in the job log.
+  # Full QA run, split into 3 shards that run in parallel (round robin over the sections).
+  # Non-blocking until the flaky BUG-36 check (issue #19) is fixed; results stay visible in the job logs.
   web-qa:
-    name: web QA (non-blocking)
+    name: web QA (non-blocking) ${{ matrix.shard }}/3
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 20
     continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -87,6 +91,7 @@ jobs:
           CHROME_PATH: /usr/bin/google-chrome
           # only here: GitHub's Ubuntu runners block Chrome's user-namespace sandbox
           CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+          QA_SHARD: ${{ matrix.shard }}/3
         run: |
           mkdir -p shots
           node tests/editor-qa.mjs shots | tee qa.log
@@ -94,7 +99,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: qa-screenshots
+          name: qa-screenshots-${{ matrix.shard }}
           path: |
             shots/
             *.log

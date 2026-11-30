@@ -3,6 +3,7 @@
 // Usage: npm run dev (port 1420), then: node tests/editor-qa.mjs docs/screenshots
 // Exit code 1 when any check fails.
 import { spawn } from "node:child_process";
+import { newTarget, watchExit } from "./devtools.mjs";
 import { writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +20,7 @@ const chrome = spawn(process.env.CHROME_PATH ?? "/Applications/Google Chrome.app
   "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   "--no-first-run", "--hide-scrollbars", "about:blank",
 ], { stdio: "ignore" });
+const chromeState = watchExit(chrome);
 
 let ws, tab, seq = 0, fails = 0;
 const pending = new Map(), errors = [];
@@ -112,16 +114,29 @@ const size = async (width, height) => {
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false });
   await sleep(400);
 };
-const load = async () => { await send("Page.navigate", { url: APP }); await sleep(1100); };
+// waits until the new document rendered the app (React renders nothing until storage is loaded), then settles
+const LOAD_SETTLE = Number(process.env.QA_LOAD_SETTLE ?? 150);
+const load = async () => {
+  if (process.env.QA_FIXED_LOAD) { await send("Page.navigate", { url: APP }); await sleep(1100); return; } // old behaviour, for timing
+  await js("window.__stale = true").catch(() => {});
+  await send("Page.navigate", { url: APP });
+  const t = Date.now();
+  while (Date.now() - t < 8000) {
+    if (await js("!window.__stale && document.readyState === 'complete' && !!document.querySelector('#root')?.firstElementChild").catch(() => false)) break;
+    await sleep(40);
+  }
+  await sleep(LOAD_SETTLE);
+};
 const card = (t) => `[...document.querySelectorAll('.card')].find((c) => c.querySelector('h3').textContent === ${JSON.stringify(t)})`;
 const openCard = async (t) => { await js(`${card(t)}.scrollIntoView({ block: "center" })`); await clickSel(`${card(t)}.querySelector('.cover')`, 600); };
 const reload = async () => { await load(); await openCard("สมุด QA"); }; // reload and reopen the editor
 // A new tab per section: headless Chrome stops delivering synthetic touches in a tab after the pinch sequence
 const openTab = async () => {
   const old = tab;
-  for (let i = 0; i < 40; i++) {
-    try { tab = await (await fetch(`http://127.0.0.1:${PORT}/json/new?about:blank`, { method: "PUT" })).json(); break; } catch { await sleep(250); }
-  }
+  // first tab: Chrome may still be starting (30 s); later tabs: Chrome is up, so a short wait is enough
+  const r = await newTarget(PORT, "about:blank", chromeState, old ? 5000 : 30000);
+  if (!old) info("chrome ready", `${r.ms} ms`);
+  tab = r.target;
   ws?.close();
   ws = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((r) => ws.addEventListener("open", r));
@@ -158,7 +173,11 @@ const background = async (name) => { await click("พื้นหลังกร
 const toggleFinger = async () => { await click("เมนูเพิ่มเติม"); await clickSel(byText(".menu-item", "วาดด้วยนิ้ว")); await click("เมนูเพิ่มเติม"); };
 const pickSize = async (tool, px) => { await click(`ขนาด ${await js(`document.querySelector('[aria-label^="ขนาด "]').getAttribute('aria-label').slice(5, -2)`)}px`); await click(`${px}px`); };
 const shot = async (name) => writeFileSync(join(OUT, name), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-const section = async (name, fn, start = fresh) => { console.log(`\n== ${name}`); try { await start(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
+// QA_SHARD=i/n runs every n-th section (round robin); every section starts from its own fresh state
+const [SHARD, SHARDS] = (process.env.QA_SHARD ?? "1/1").split("/").map(Number);
+if (!(SHARDS >= 1 && SHARD >= 1 && SHARD <= SHARDS)) throw new Error(`QA_SHARD must look like 2/3, got ${process.env.QA_SHARD}`);
+let sectionNo = 0;
+const section = async (name, fn, start = fresh) => { if (sectionNo++ % SHARDS !== SHARD - 1) return; console.log(`\n== ${name}`); try { await start(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
 
 try {
   await section("AC-EDT-01 pen", async () => {
@@ -1069,11 +1088,15 @@ try {
     check("progress counts up through the pages", nums.length >= 10 && nums.every((v, i) => !i || v > nums[i - 1]) && nums.at(-1) >= 38, `${nums.length} states seen, ${nums[0]}..${nums.at(-1)} of 40`);
     check("all controls disabled while exporting", busy === true);
     const a = await analyze(); check("40-page export complete", a.count === 40 && a.pages.length === 40, `${a.count} pages in ~${ms}ms, ${(a.size / 1e6).toFixed(1)} MB (headless Mac)`);
+    // the toast of the first export must be gone first, so the check below sees the second export's own toast
+    for (const t = Date.now(); Date.now() - t < 4000 && (await has(".toast")); ) await sleep(50);
+    await js(`window.__toasts = []; new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t && __toasts.at(-1) !== t) __toasts.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
     await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit();
     await escape(); const afterOne = await dlgOpen(); await escape(); const afterTwo = await dlgOpen(); await shot("qa-pr3-bug15-esc.png");
     check("BUG-15 Esc is ignored while exporting (pressed twice)", afterOne && afterTwo, `open after 1st=${afterOne}, after 2nd=${afterTwo}`);
     for (let i = 0; i < 4; i++) await escape();
-    check("after repeated Esc the export still finishes, closes the dialog and shows the toast", (await exported(30000)) && (await text(".toast")).includes("ส่งออก PDF สำเร็จ"));
+    const done = await exported(30000), toasts = await js("__toasts");
+    check("after repeated Esc the export still finishes, closes the dialog and shows the toast", done && toasts.some((t) => t.includes("ส่งออก PDF สำเร็จ")), `finished=${done}, toasts=${JSON.stringify(toasts).slice(0, 120)}`);
     await cardMenu("สมุด QA", "ส่งออก PDF"); await escape(); check("Esc closes the dialog again once idle", !(await dlgOpen()));
   }, wipe);
 
@@ -1207,6 +1230,9 @@ try {
   const reachable = (sel) => js(`(() => [...document.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.disabled && e.getBoundingClientRect().width > 0).map((e) => { const row = e.closest('.swatches'), chain = []; if (row) for (let p = e.parentElement; p; p = p.parentElement) chain.push([p, p.scrollLeft, p.scrollTop]); if (row) e.scrollIntoView({ block: 'nearest', inline: 'start', behavior: 'instant' }); const r = e.getBoundingClientRect(); const pts = [[r.left + r.width / 2, r.top + r.height / 2], [r.left + 6, r.top + r.height / 2], [r.right - 6, r.top + r.height / 2]];
     const hit = pts.every(([x, y]) => e.contains(document.elementFromPoint(x, y))); for (const [p, x, y] of chain) { p.scrollLeft = x; p.scrollTop = y; } return { n: (e.getAttribute('aria-label') || e.textContent.trim()).slice(0, 18), ok: hit && r.width >= 43.9 && r.height >= 43.9, why: hit ? Math.round(r.width) + "x" + Math.round(r.height) : "hidden/covered" }; }).filter((x) => !x.ok).map((x) => x.n + " " + x.why))()`);
   // colours not fully visible without scrolling, and whether the capsule could be centred with every colour showing
+  // waits until the swatch row's scroll position is the same for 3 frames in a row (snap finished), max 1 s
+  const settleRow = () => js(`new Promise((res) => { const row = document.querySelector('.swatches'), t = performance.now(); let last = -1, same = 0;
+    const tick = () => { const x = row.scrollLeft; same = x === last ? same + 1 : 0; last = x; if (same >= 3 || performance.now() - t > 1000) res(x); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
   const capsule = () => js(`(() => { const w = (s) => document.querySelector(s)?.getBoundingClientRect().width ?? 0, row = document.querySelector('.swatches'), rr = row.getBoundingClientRect(), all = [...row.querySelectorAll('.swatch')];
     const seen = all.filter((e) => { const r = e.getBoundingClientRect(); return r.left >= rr.left - 1 && r.right <= rr.right + 1; });
     const natural = w('.toolbar') + row.scrollWidth - row.clientWidth, left = 44 + 80 + w('.save-pill') + 4, right = [...document.querySelector('.tb-right').children].reduce((a, e) => a + e.getBoundingClientRect().width + 2, -2);
@@ -1373,9 +1399,11 @@ try {
     const c = await capsule();
     info("900 error state", `colours fully visible=${c.seen} hidden=${c.hidden}`);
     for (const n of ["ม่วง", "ดำ", "เขียว"]) {
-      await js(`${label("สี" + n)}.scrollIntoView({ block: "nearest", inline: "nearest" })`); await sleep(150);
-      await click("สี" + n);
-      check(`900 error: colour ${n} can be scrolled to and picked`, (await js(`${label("สี" + n)}.getAttribute('aria-pressed')`)) === "true" && (await capsule()).selectedSeen);
+      // align like a finger swipe would (the row snaps to swatch starts), then wait for the scroll to stop
+      await js(`${label("สี" + n)}.scrollIntoView({ block: "nearest", inline: "start", behavior: "instant" })`); await settleRow();
+      await click("สี" + n); await settleRow();
+      const pressed = (await js(`${label("สี" + n)}.getAttribute('aria-pressed')`)) === "true", seenNow = (await capsule()).selectedSeen;
+      check(`900 error: colour ${n} can be scrolled to and picked`, pressed && seenNow, `pressed=${pressed}, fully visible=${seenNow}`);
     }
     await shot("qa-pr6-r2-editor-900-error.png");
     await healWrites(); await clickSel(q(".save-pill.error"), 400);
