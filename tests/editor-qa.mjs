@@ -158,6 +158,7 @@ const openTab = async () => {
   await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
   await size(1180, 1400); // v2 fit-width: a tall landscape window keeps the whole sheet reachable
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  if (process.env.QA_CPU_THROTTLE) await send("Emulation.setCPUThrottlingRate", { rate: Number(process.env.QA_CPU_THROTTLE) }); // debugging: act like a slow CI runner
 };
 const wipe = async () => { // empty app, library open
   await openTab();
@@ -177,7 +178,8 @@ const shot = async (name) => writeFileSync(join(OUT, name), Buffer.from((await s
 const [SHARD, SHARDS] = (process.env.QA_SHARD ?? "1/1").split("/").map(Number);
 if (!(SHARDS >= 1 && SHARD >= 1 && SHARD <= SHARDS)) throw new Error(`QA_SHARD must look like 2/3, got ${process.env.QA_SHARD}`);
 let sectionNo = 0;
-const section = async (name, fn, start = fresh) => { if (sectionNo++ % SHARDS !== SHARD - 1) return; console.log(`\n== ${name}`); try { await start(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
+const ONLY = process.env.QA_ONLY ? new RegExp(process.env.QA_ONLY) : null; // debugging: run only matching sections
+const section = async (name, fn, start = fresh) => { if (sectionNo++ % SHARDS !== SHARD - 1 || (ONLY && !ONLY.test(name))) return; console.log(`\n== ${name}`); try { await start(); await fn(); } catch (e) { check(`${name} ran`, false, e.message.split("\n")[0]); } };
 
 try {
   await section("AC-EDT-01 pen", async () => {
@@ -1095,7 +1097,10 @@ try {
     await escape(); const afterOne = await dlgOpen(); await escape(); const afterTwo = await dlgOpen(); await shot("qa-pr3-bug15-esc.png");
     check("BUG-15 Esc is ignored while exporting (pressed twice)", afterOne && afterTwo, `open after 1st=${afterOne}, after 2nd=${afterTwo}`);
     for (let i = 0; i < 4; i++) await escape();
-    const done = await exported(30000), toasts = await js("__toasts");
+    // Chrome encodes canvas.toBlob in idle time; after the Esc presses a page can wait ~6.7 s for it (CPU x4 on a
+    // Mac), and ~2 s on every page on a slow CI runner. The export is not stuck, so give it up to 120 s.
+    const t2 = Date.now(), done = await exported(120000), toasts = await js("__toasts");
+    info("export after repeated Esc", `${Date.now() - t2} ms`);
     check("after repeated Esc the export still finishes, closes the dialog and shows the toast", done && toasts.some((t) => t.includes("ส่งออก PDF สำเร็จ")), `finished=${done}, toasts=${JSON.stringify(toasts).slice(0, 120)}`);
     await cardMenu("สมุด QA", "ส่งออก PDF"); await escape(); check("Esc closes the dialog again once idle", !(await dlgOpen()));
   }, wipe);
