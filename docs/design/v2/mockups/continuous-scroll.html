@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Wireframe — เลื่อนหน้าต่อเนื่องแนวตั้ง (continuous-scroll-spec.md)</title>
+<style>
+  :root { --accent:#3b5bdb; --soft:rgba(59,91,219,.10); --bg:#f7f8fa; --back:#eeeff3; --cap:#f3f4f7; --line:#dfe2e8; --t1:#181a20; --t2:#5c6270; --grid:#e8ebf2; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px; background:#fff; font:14px/1.45 -apple-system,"SF Pro Text","Noto Sans Thai",sans-serif; color:var(--t1); }
+  h1 { font-size:20px; margin:0 0 4px; } .sub { color:var(--t2); margin:0 0 22px; }
+  .row { display:flex; gap:36px; align-items:flex-start; }
+  figure { margin:0; } figcaption { color:var(--t2); font-size:12px; margin-top:8px; }
+  .ipad { position:relative; border:10px solid #1c1e24; border-radius:28px; background:var(--back); overflow:hidden; }
+  .top { position:absolute; inset:0 0 auto 0; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:8px; padding:0 12px; font-size:12px; z-index:2; }
+  .pill { background:var(--cap); border-radius:999px; padding:6px 12px; color:var(--t2); }
+  .dot { width:18px; height:18px; border-radius:50%; display:inline-block; vertical-align:middle; margin:0 2px; }
+  .stage { position:absolute; left:0; right:0; overflow:hidden; }
+  .page { position:absolute; background:#fff; box-shadow:0 2px 9px rgba(15,23,42,.14); }
+  .grid { background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px); background-size:12px 12px; }
+  .slide { background:#fff; display:flex; flex-direction:column; padding:14px 18px; gap:8px; }
+  .slide b { font-size:13px; } .bar { height:6px; background:#c9cfdc; border-radius:3px; }
+  .ink { position:absolute; inset:0; }
+  .center { position:absolute; left:0; right:0; border-top:1.5px dashed #e8590c; z-index:1; }
+  .center span { position:absolute; right:6px; top:-18px; font-size:11px; color:#e8590c; background:#fff8f2; padding:0 4px; border-radius:4px; }
+  .gap { position:absolute; font-size:10px; color:var(--accent); z-index:1; }
+  .dock { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:4px; background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 6px; box-shadow:0 6px 18px rgba(15,23,42,.10); font-size:12px; z-index:2; white-space:nowrap; }
+  .dock > * { min-width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border-radius:999px; padding:0 8px; }
+  .dock .num { font-family:ui-monospace,Menlo,monospace; font-weight:600; }
+  .dock .plus { background:var(--accent); color:#fff; font-size:18px; }
+  .dock .sep { min-width:1px; width:1px; height:20px; background:var(--line); padding:0; }
+  .gone { text-decoration:line-through; color:#c92a2a; font-size:11px; }
+  .note { position:absolute; z-index:3; background:#fffbe6; border:1px solid #f0d77a; border-radius:8px; padding:5px 8px; font-size:11px; max-width:190px; }
+  table { border-collapse:collapse; margin-top:26px; font-size:13px; }
+  th, td { border:1px solid var(--line); padding:6px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--cap); }
+</style>
+</head>
+<body>
+<h1>Wireframe — หน้าสมุดเลื่อนต่อเนื่องแนวตั้ง</h1>
+<p class="sub">สเกล 50% · หน้าทุกขนาดกว้างเท่าคอลัมน์ (fit width) · ช่องว่างระหว่างหน้า 24 หน่วย · หน้าปัจจุบัน = หน้าที่เส้นกึ่งกลางจอ (เส้นประส้ม) ตัดผ่าน · ซูมใช้ทั้งเอกสาร</p>
+
+<div class="row">
+  <!-- Portrait 820×1180 → 410×590 -->
+  <figure>
+    <div class="ipad" style="width:430px;height:610px">
+      <div class="top" style="height:52px;flex-wrap:wrap;align-content:center;padding:4px 10px">
+        <span>‹</span><b style="flex:1">ฟิสิกส์ 1 · บทที่ 3</b><span>✓</span><span>▦</span><span>#</span><span>⇪</span><span>⋯</span>
+        <span class="pill" style="width:100%;text-align:center;padding:3px">↶ ↷ | ✎ ▱ ⌫ | <i class="dot" style="background:#181a20"></i><i class="dot" style="background:#3b5bdb"></i><i class="dot" style="background:#e03131"></i> | ● 2.5</span>
+      </div>
+      <div class="stage" style="top:52px;bottom:34px">
+        <!-- page 2 (A4) bottom part -->
+        <div class="page grid" style="left:8px;width:394px;top:-420px;height:557px">
+          <svg class="ink" viewBox="0 0 394 557"><path d="M40 470 q30 -22 60 0 t60 0 t60 0" stroke="#181a20" stroke-width="2" fill="none"/><path d="M40 505 h170" stroke="#3b5bdb" stroke-width="2"/></svg>
+        </div>
+        <span class="gap" style="left:300px;top:140px">↕ 24 หน่วย</span>
+        <!-- page 3 slide 16:9 scaled to column width -->
+        <div class="page slide" style="left:8px;width:394px;top:149px;height:222px">
+          <b>Slide 3 — กฎของนิวตัน (PDF 1123×632)</b><div class="bar" style="width:80%"></div><div class="bar" style="width:62%"></div><div class="bar" style="width:70%"></div>
+          <svg class="ink" viewBox="0 0 394 222"><path d="M24 92 h210" stroke="#fab005" stroke-width="12" opacity=".35"/><path d="M250 150 q30 -40 70 -10" stroke="#e03131" stroke-width="2" fill="none"/></svg>
+        </div>
+        <!-- page 4 A4 -->
+        <div class="page grid" style="left:8px;width:394px;top:383px;height:557px"></div>
+        <div class="center" style="top:262px"><span>กลางจอ → หน้า 3</span></div>
+        <div class="note" style="left:218px;top:390px">สไลด์ย่อเท่าความกว้าง A4<br>ขอบซ้าย–ขวาตรงกันทุกหน้า</div>
+      </div>
+      <div class="dock" style="bottom:6px">
+        <span>100%</span><span class="sep"></span><span class="num">3 / 24</span><span class="plus">+</span>
+      </div>
+    </div>
+    <figcaption>แนวตั้ง 820×1180 — เลื่อน 1 นิ้วผ่านหน้า 2 → สไลด์หน้า 3 → หน้า 4 ต่อเนื่อง</figcaption>
+  </figure>
+
+  <!-- Landscape 1180×820 → 590×410 -->
+  <figure>
+    <div class="ipad" style="width:610px;height:430px">
+      <div class="top" style="height:32px">
+        <span>‹</span><b>ฟิสิกส์ 1 · บทที่ 3</b><span>✓</span>
+        <span class="pill" style="margin:0 auto;padding:3px 10px">↶ ↷ | ✎ ▱ ⌫ | <i class="dot" style="background:#181a20"></i><i class="dot" style="background:#3b5bdb"></i><i class="dot" style="background:#e03131"></i><i class="dot" style="background:#099268"></i><i class="dot" style="background:#7950f2"></i> | ● 2.5</span>
+        <span>▦</span><span>#</span><span>⇪</span><span>⋯</span>
+      </div>
+      <div class="stage" style="top:32px;bottom:34px">
+        <div class="page slide" style="left:80px;width:430px;top:-200px;height:242px"><b>Slide 2</b><div class="bar" style="width:70%"></div></div>
+        <div class="page slide" style="left:80px;width:430px;top:54px;height:242px">
+          <b>Slide 3 — กฎของนิวตัน</b><div class="bar" style="width:80%"></div><div class="bar" style="width:55%"></div>
+          <svg class="ink" viewBox="0 0 430 242"><path d="M30 80 h230" stroke="#fab005" stroke-width="12" opacity=".35"/><circle cx="330" cy="160" r="30" stroke="#e03131" stroke-width="2" fill="none"/></svg>
+        </div>
+        <div class="page grid" style="left:80px;width:430px;top:308px;height:300px"></div>
+        <div class="center" style="top:172px"><span>กลางจอ → หน้า 3</span></div>
+        <div class="note" style="left:4px;top:250px;max-width:70px">กว้าง min(860, จอ−48) กึ่งกลาง</div>
+      </div>
+      <div class="dock" style="bottom:6px">
+        <span>✎ Pencil</span><span class="sep"></span><span>100%</span><span class="sep"></span><span class="num">3 / 24</span><span class="plus">+</span>
+      </div>
+    </div>
+    <figcaption>แนวนอน 1180×820 — สไลด์ PDF ต่อด้วยหน้า A4 ที่ผู้ใช้กด + เพิ่ม</figcaption>
+
+    <div style="margin-top:22px;display:flex;gap:14px;align-items:center">
+      <div class="dock" style="position:static;transform:none"><span>100%</span><span class="sep"></span><span>‹</span><span class="num">3 / 24</span><span>›</span><span class="plus">+</span></div>
+      <span>→</span>
+      <div class="dock" style="position:static;transform:none"><span>100%</span><span class="sep"></span><span class="num">3 / 24</span><span class="plus">+</span></div>
+    </div>
+    <p style="font-size:12px;color:var(--t2);margin:6px 0 0">Bottom Capsule: เดิม → ใหม่ (ตัวเลือก A แนะนำ: ตัดปุ่มลูกศรซ้าย–ขวา) · แตะ <b>3 / 24</b> เปิดลิ้นชักหน้า</p>
+  </figure>
+</div>
+
+<table>
+  <tr><th>อินพุต</th><th>วาดด้วยนิ้ว: ปิด (ค่าเริ่มต้น)</th><th>วาดด้วยนิ้ว: เปิด</th></tr>
+  <tr><td>✎ Apple Pencil</td><td>วาดเสมอ บนหน้าที่ปลายปากกาแตะ · หยุดแรงเฉื่อย</td><td>วาดเสมอ</td></tr>
+  <tr><td>☝ 1 นิ้ว</td><td>เลื่อน + แรงเฉื่อย (มี clamp ไม่หลุดไปที่ว่าง)</td><td>วาด</td></tr>
+  <tr><td>✌ 2 นิ้ว</td><td colspan="2">ซูมทั้งเอกสาร 50–400% รอบจุดกึ่งกลางนิ้ว + เลื่อน</td></tr>
+  <tr><td>✋ ฝ่ามือ (&gt; 80px)</td><td colspan="2">เพิกเฉย</td></tr>
+</table>
+</body>
+</html>
