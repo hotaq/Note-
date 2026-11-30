@@ -125,6 +125,7 @@ button.nb-title span { display: -webkit-box; -webkit-box-orient: vertical; -webk
   position: absolute; inset: 0; width: 100%; height: 100%; z-index: var(--z-canvas);
   touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
+.stage canvas.live { pointer-events: none; z-index: calc(var(--z-canvas) + 1); } /* the stroke being written, over the page */
 .dock {
   position: absolute; z-index: var(--z-floating-pill); left: 50%; transform: translateX(-50%);
   bottom: calc(var(--safe-bottom) + 12px); height: 52px; padding: 0 6px;

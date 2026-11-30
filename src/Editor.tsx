@@ -59,12 +59,14 @@ const Nib = ({ tool, color }: { tool: Tool; color: string }) => (
 );
 
 export type Css = (name: string) => string;
+// Values are read once per reader: a page repaint asks for the same few tokens thousands of times
 export const cssReader = (el: Element = document.documentElement): Css => {
-  const cs = getComputedStyle(el);
-  return (name) => cs.getPropertyValue(name).trim();
+  const cs = getComputedStyle(el), seen = new Map<string, string>();
+  return (name) => seen.get(name) ?? (seen.set(name, cs.getPropertyValue(name).trim()), seen.get(name)!);
 };
 
-function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
+// from = first pen segment to draw (the live layer adds only the segments that are new since the last frame)
+function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css, from = 1) {
   const p = s.pts, n = p.length / 3;
   ctx.strokeStyle = ctx.fillStyle = css(s.tool === "hl" ? `--hl-${s.color}` : `--ink-${s.color}`);
   ctx.lineCap = ctx.lineJoin = "round";
@@ -85,9 +87,11 @@ function drawStroke(ctx: CanvasRenderingContext2D, s: Stroke, css: Css) {
     ctx.fill();
     return;
   }
-  // Variable width: one mid-point quadratic segment per sample, width from that sample's pressure
-  let sx = p[0], sy = p[1];
-  for (let i = 1; i < n; i++) {
+  // Variable width: one mid-point quadratic segment per sample, width from that sample's pressure;
+  // segment i runs from the middle of samples i-1..i (sample 0 for i = 1) to the middle of i..i+1 (the last sample)
+  const i0 = Math.max(1, from);
+  let sx = i0 > 1 ? (p[i0 * 3 - 3] + p[i0 * 3]) / 2 : p[0], sy = i0 > 1 ? (p[i0 * 3 - 2] + p[i0 * 3 + 1]) / 2 : p[1];
+  for (let i = i0; i < n; i++) {
     const x = p[i * 3], y = p[i * 3 + 1];
     const ex = i < n - 1 ? (x + p[i * 3 + 3]) / 2 : x, ey = i < n - 1 ? (y + p[i * 3 + 4]) / 2 : y;
     ctx.lineWidth = ink.penWidth(s.size, p[i * 3 + 2]);
@@ -106,10 +110,11 @@ const PDF_INK: Record<string, string> = {
   "--ink-primary": "#181a20", "--ink-blue": "#3b5bdb", "--ink-red": "#e03131", "--ink-green": "#099268", "--ink-purple": "#7950f2",
 };
 
+const inkCss = (page: Page, base: Css): Css => (page.pdf ? (n) => PDF_INK[n] ?? base(n) : base);
+
 // Draws one page in paper units (caller sets the transform); bg = the PDF page image of an imported page
-export function drawPage(ctx: CanvasRenderingContext2D, page: Page, base: Css, live: Stroke | null = null, bg?: pdfbg.PageImage) {
-  const [W, H] = ink.pageSize(page), pdf = !!page.pdf;
-  const css: Css = pdf ? (n) => PDF_INK[n] ?? base(n) : base;
+export function drawPage(ctx: CanvasRenderingContext2D, page: Page, base: Css, bg?: pdfbg.PageImage) {
+  const [W, H] = ink.pageSize(page), pdf = !!page.pdf, css = inkCss(page, base);
   ctx.fillStyle = pdf ? "#ffffff" : css("--paper-bg");
   ctx.fillRect(0, 0, W, H);
   if (pdf && typeof bg === "object") ctx.drawImage(bg, 0, 0, W, H);
@@ -138,12 +143,11 @@ export function drawPage(ctx: CanvasRenderingContext2D, page: Page, base: Css, l
     for (let x = 120; x < W; x += 120) line(x, 0, x, H, "--paper-grid-major", 1.2);
     for (let y = 120; y < H; y += 120) line(0, y, W, y, "--paper-grid-major", 1.2);
   }
-  const all = live ? [...page.strokes, live] : page.strokes;
   // Highlighter layer under the pen layer so ink never looks washed out; on a PDF it multiplies so text stays crisp
   if (pdf) ctx.globalCompositeOperation = "multiply";
-  for (const s of all) if (s.tool === "hl") drawStroke(ctx, s, css);
+  for (const s of page.strokes) if (s.tool === "hl") drawStroke(ctx, s, css);
   ctx.globalCompositeOperation = "source-over";
-  for (const s of all) if (s.tool === "pen") drawStroke(ctx, s, css);
+  for (const s of page.strokes) if (s.tool === "pen") drawStroke(ctx, s, css);
 }
 
 export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; width?: number }) {
@@ -154,7 +158,7 @@ export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; wid
     let live = true;
     const paint = (bg?: pdfbg.PageImage) => {
       ctx.setTransform(s, 0, 0, s, 0, 0);
-      drawPage(ctx, page, cssReader(), null, bg);
+      drawPage(ctx, page, cssReader(), bg);
     };
     paint();
     if (!page.pdf) return;
@@ -206,7 +210,11 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const [toast, setToastText] = useState("");
   const [setToast] = useState(() => toaster(setToastText));
 
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null); // the page and its saved ink: repainted only when they change
+  const overlay = useRef<HTMLCanvasElement>(null); // the stroke being written + the eraser ring, drawn every frame
+  // what each layer shows now, so a frame only adds what changed
+  const painted = useRef<{ page: Page | null; strokes: Stroke[]; bg: unknown; view: string }>({ page: null, strokes: [], bg: null, view: "" });
+  const shown = useRef<{ live: Stroke | null; done: number; view: string; dirty: boolean }>({ live: null, done: 0, view: "", dirty: false });
   const swatchRow = useRef<HTMLDivElement>(null);
   const dlg = useRef<HTMLDialogElement>(null);
   const view = useRef({ w: 0, h: 0, fit: 1, zoom: 1, ox: 0, oy: 0 });
@@ -228,33 +236,58 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   };
   const h = () => histOf(page);
 
+  // Two layers (Pencil lag on iPad): before, every pointermove repainted the whole page (paper, PDF image, every
+  // stroke); now a frame while writing draws only the live stroke's new segments on the overlay
   function render() {
-    const c = canvas.current;
-    if (!c) return;
-    const v = view.current, s = v.fit * v.zoom, ctx = c.getContext("2d")!, css = cssReader();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.setTransform(DPR * s, 0, 0, DPR * s, DPR * v.ox, DPR * v.oy);
-    ctx.save();
-    ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
-    ctx.shadowBlur = 18 * DPR;
-    ctx.shadowOffsetY = 4 * DPR;
-    const p = nb.pages[nb.current];
-    ctx.fillStyle = css("--paper-bg");
-    ctx.fillRect(0, 0, ...ink.pageSize(p));
-    ctx.restore();
-    drawPage(ctx, p, css, cur.current.live, p.pdf && pdfbg.pageImage(p.pdf, onImage));
-    const e = cur.current.eraser;
-    if (e) {
-      ctx.setLineDash([4 / s, 4 / s]);
-      ctx.lineWidth = 1.2 / s;
-      ctx.strokeStyle = css("--text-secondary");
-      ctx.beginPath();
-      ctx.arc(e[0], e[1], e[2], 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    const c = canvas.current, o = overlay.current;
+    if (!c || !o) return;
+    const v = view.current, s = v.fit * v.zoom, css = cssReader(), p = nb.pages[nb.current];
+    const bg = p.pdf && pdfbg.pageImage(p.pdf, onImage), key = `${c.width}x${c.height}:${s}:${v.ox}:${v.oy}:${p.bg}`;
+    const ctx = c.getContext("2d")!, last = painted.current, n = last.strokes.length;
+    const toView = (g: CanvasRenderingContext2D) => g.setTransform(DPR * s, 0, 0, DPR * s, DPR * v.ox, DPR * v.oy);
+    if (last.page === p && last.bg === bg && last.view === key && last.strokes !== p.strokes &&
+      p.strokes.length === n + 1 && p.strokes[n - 1] === last.strokes[n - 1] && p.strokes[n].tool === "pen") {
+      toView(ctx); // one pen stroke added on top: draw just that one (pens are the top layer, so the page looks the same)
+      drawStroke(ctx, p.strokes[n], inkCss(p, css));
+    } else if (last.page !== p || last.bg !== bg || last.view !== key || last.strokes !== p.strokes) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, c.width, c.height);
+      toView(ctx);
+      ctx.save();
+      ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
+      ctx.shadowBlur = 18 * DPR;
+      ctx.shadowOffsetY = 4 * DPR;
+      ctx.fillStyle = css("--paper-bg");
+      ctx.fillRect(0, 0, ...ink.pageSize(p));
+      ctx.restore();
+      drawPage(ctx, p, css, bg);
     }
+    painted.current = { page: p, strokes: p.strokes, bg, view: key };
     c.dataset.strokes = String(p.strokes.length); // for Tester (AC-GES-01)
+
+    const g = o.getContext("2d")!, sh = shown.current, live = cur.current.live, e = cur.current.eraser;
+    const more = live && live.tool === "pen" && sh.live === live && sh.view === key; // same pen stroke: add its new segments
+    if (!more && sh.dirty) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, o.width, o.height);
+    }
+    toView(g);
+    if (live) {
+      const m = live.pts.length / 3;
+      if (live.tool === "hl" || m > 1) drawStroke(g, live, inkCss(p, css), more ? sh.done : 1); // the highlighter is one path: redrawn whole
+      // the last segment ends on the newest sample; it is drawn again (to the midpoint) once the next sample comes
+      Object.assign(sh, { done: Math.max(1, m - 1), live });
+    }
+    if (e) {
+      g.setLineDash([4 / s, 4 / s]);
+      g.lineWidth = 1.2 / s;
+      g.strokeStyle = css("--text-secondary");
+      g.beginPath();
+      g.arc(e[0], e[1], e[2], 0, Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+    }
+    Object.assign(sh, { view: key, dirty: !!(live || e), live: live && sh.live });
   }
   const draw = () => {
     if (!raf.current) raf.current = requestAnimationFrame(() => { raf.current = 0; render(); });
@@ -337,9 +370,16 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   function capture(id: number) {
     try { canvas.current!.setPointerCapture(id); } catch { /* synthetic events have no capturable pointer */ }
   }
-  function addSample(e: PointerEvent) {
+  // up: the pointerup position (a quick flick can report its whole movement only there).
+  // Pencil pressure: an iPad sends 0 on some moves mid-stroke (and on pen-up); keep the last real value
+  // instead of jumping to 0.5 (a blob in a light line, where real values are 0.02–0.25)
+  function addSample(e: PointerEvent, up = false) {
     const c = cur.current, [x, y] = toPaper(local(e));
-    if (c.live) return ink.addPoint(c.live, x, y, e.pointerType === "pen" ? e.pressure || 0.5 : 0.5, ink.pageSize(c.page!));
+    if (c.live) {
+      const p = c.live.pts, n = p.length, last = n ? p[n - 1] : 0.5;
+      if (up && (!n || Math.hypot(p[n - 3] - x, p[n - 2] - y) < 0.5)) return;
+      return ink.addPoint(c.live, x, y, e.pointerType !== "pen" ? 0.5 : !up && e.pressure > 0 ? e.pressure : last, ink.pageSize(c.page!));
+    }
     if (!c.before) return; // pen held off the paper: active (blocks touch) but draws nothing
     const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
     c.eraser = [x, y, r];
@@ -443,7 +483,9 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   function onUp(e: RPointerEvent) {
     touches.current.delete(e.pointerId);
     if (e.pointerType === "mouse") mousePan.current = false;
-    if (e.pointerId === cur.current.id) endDraw(); // pointercancel too: keep the ink drawn so far
+    if (e.pointerId !== cur.current.id) return;
+    if (e.type === "pointerup") addSample(e.nativeEvent, true);
+    endDraw(); // pointercancel too: keep the ink drawn so far
   }
 
   // ---- actions ----
@@ -498,8 +540,11 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const ro = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
       Object.assign(view.current, { w: width, h: height });
-      c.width = Math.round(width * DPR);
-      c.height = Math.round(height * DPR);
+      for (const k of [c, overlay.current!]) {
+        k.width = Math.round(width * DPR);
+        k.height = Math.round(height * DPR);
+      }
+      painted.current.view = shown.current.view = ""; // setting a size clears a canvas, even the same size
       fitView(); // rotation/resize: refit; strokes stay in paper units
     });
     ro.observe(c.parentElement!);
@@ -543,7 +588,10 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     }
   }, [nb.current]);
 
-  useEffect(() => draw(), [theme]);
+  useEffect(() => {
+    painted.current.view = ""; // new colours: repaint the page
+    draw();
+  }, [theme]);
 
   // The colour row scrolls on narrow screens: keep the selected colour in view after a resize or a change (#8, WebKit)
   useEffect(() => {
@@ -666,6 +714,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
             onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
+          <canvas ref={overlay} className="live" aria-hidden="true" style={page.pdf ? { mixBlendMode: "multiply" } : undefined} />
         </div>
         <div className="dock" role="navigation" aria-label="ควบคุมหน้าและซูม">
           <span className="pencil-tag only-land"><Icon name="pencil" />{fingerDraw ? "นิ้ว + Pencil" : "Pencil"}</span>

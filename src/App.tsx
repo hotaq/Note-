@@ -48,7 +48,7 @@ async function renderPdf(pages: Page[], opts: { withBg: boolean; white: boolean;
       c.width = Math.round(w * PDF_SCALE);
       c.height = Math.round(h * PDF_SCALE);
       ctx.setTransform(PDF_SCALE, 0, 0, PDF_SCALE, 0, 0);
-      drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css, null, bg || undefined);
+      drawPage(ctx, opts.withBg ? page : { ...page, bg: "blank" }, css, bg || undefined);
       bg?.close(); // drawn: free it before the next page
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, "image/jpeg", 0.9));
       if (!blob) throw new Error("แปลงหน้าเป็นภาพไม่ได้");
