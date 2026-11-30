@@ -10,6 +10,8 @@ import Library, { PickPdf } from "./Library";
 import "./App.css";
 
 const THEME_KEY = "cedt-notes:theme";
+// The iPad app: Tauri on a touch screen (WKWebView on iPadOS reports a Mac user agent)
+const IPAD = "__TAURI_INTERNALS__" in window && navigator.maxTouchPoints > 0;
 export const SUBJECT_COLOR_LABEL: Record<string, string> = {
   blue: "ฟ้า", orange: "ส้ม", pink: "ชมพูจุฬา", green: "เขียว", purple: "ม่วง", slate: "เทา",
 };
@@ -79,7 +81,8 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
   const [name, setName] = useState(() => pdfFileName(subjectName, nb.title));
   const [progress, setProgress] = useState<[number, number] | null>(null);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ msg: string; pdf: File | null } | null>(null); // after export, when sharing is possible
+  // after export, when sharing is possible; name: the saved file on iPad (native Share Sheet)
+  const [done, setDone] = useState<{ msg: string; pdf: File | null; name?: string } | null>(null);
   const [exported, setExported] = useState(false); // labels only: "ปิด" / "ส่งออกอีกครั้ง" once a file was made
   useEffect(() => setDone(null), [scope, withBg, white, name]); // changed options: the exported file is stale, hide Share
   // what save_pdf accepts: no folders/illegal chars, no "..", no leading dot (hidden file), no trailing dot before ".pdf"
@@ -100,13 +103,15 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
     try {
       const bytes = await renderPdf(pages, { withBg, white, release }, (i) => setProgress([i, pages.length]));
       const where = await savePdf(bytes, `${file}.pdf`);
-      const msg = where ? `ส่งออก PDF สำเร็จ — ${where}` : "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์";
+      // iPad: save_pdf returns just the file name; the app's Documents folder is On My iPad › CEDT Notes in Files (#14)
+      const shown = where && IPAD ? `Files › On My iPad › CEDT Notes › ${where}` : where;
+      const msg = shown ? `ส่งออก PDF สำเร็จ — ${shown}` : "ยกเลิกการบันทึก — ยังไม่ได้เขียนไฟล์";
       const pdf = new File([bytes], `${file}.pdf`, { type: "application/pdf" });
-      const shareable = !!navigator.canShare?.({ files: [pdf] }); // hidden when unsupported
+      const shareable = IPAD ? !!where : !!navigator.canShare?.({ files: [pdf] }); // hidden when unsupported
       setProgress(null);
       setExported(true);
       if (where && !shareable) return onDone(msg);
-      setDone({ msg, pdf: shareable ? pdf : null });
+      setDone({ msg, pdf: shareable ? pdf : null, name: IPAD && where ? where : undefined });
     } catch (err) {
       setError(`ส่งออกไม่สำเร็จ: ${err instanceof Error ? err.message : String(err)}`);
       setProgress(null);
@@ -138,9 +143,16 @@ function ExportDialog({ nb, subjectName, release, onClose, onDone }: { nb: Noteb
           <button type="button" className="secondary-btn" disabled={!!progress} onClick={onClose}>{exported ? "ปิด" : "ยกเลิก"}</button>
           {done?.pdf && (
             // share() is the first call in the click handler: a separate tap keeps the user gesture valid on iPad
-            <button type="button" className="primary-btn" onClick={() => (setError(""), navigator.share({ files: [done.pdf!] })).catch((e: Error) => {
-              if (e.name !== "AbortError") setError(`แชร์ไม่สำเร็จ: ${e.message}`); // AbortError = user closed the sheet
-            })}><Icon name="share" />แชร์</button>
+            // iPad: native Share Sheet as a popover on this button (#13); elsewhere Web Share
+            <button type="button" className="primary-btn" onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              setError("");
+              (done.name ? invoke("share_pdf", { name: done.name, rect: [r.x, r.y, r.width, r.height] }) : navigator.share({ files: [done.pdf!] }))
+                .catch((err: unknown) => {
+                  const er = err instanceof Error ? err : new Error(String(err));
+                  if (er.name !== "AbortError") setError(`แชร์ไม่สำเร็จ: ${er.message}`); // AbortError = user closed the sheet
+                });
+            }}><Icon name="share" />แชร์</button>
           )}
           <button className={done?.pdf ? "secondary-btn" : "primary-btn"} disabled={!ok}>{exported ? "ส่งออกอีกครั้ง" : "ส่งออก PDF"}</button>
         </div>
@@ -256,6 +268,7 @@ export default function App() {
   const creating = useRef(false); // Quick Create in flight: a second tap must not make a duplicate (BUG-29)
   const [imp, setImp] = useState<Imp | null>(null);
   const importing = useRef<AbortController | null>(null);
+  const openNow = useRef<string | null>(null); // the notebook open right now (read after an await)
 
   useEffect(() => {
     db.load().then(setData, (e) => setLoadError(String(e)));
@@ -274,6 +287,7 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  openNow.current = openId;
   if (loadError) return <p className="fatal" role="alert">เปิดที่เก็บข้อมูลไม่ได้: {loadError}</p>;
   if (!data) return null;
   const { subjects, notebooks } = data;
@@ -327,7 +341,7 @@ export default function App() {
     const created = ink.newNotebook(crypto.randomUUID(), title, subject?.id ?? null, ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)));
     await persist([[db.nbKey(created.id), created]], [], () => {
       notebooks.push(created);
-      setOpenId(created.id);
+      if (openNow.current === null) setOpenId(created.id); // the user opened another notebook meanwhile: stay there (#11)
     });
     creating.current = false;
   };

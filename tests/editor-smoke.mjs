@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 const OUT = process.argv[2];
 const URL = process.env.APP_URL ?? "http://localhost:1420/";
-const PORT = 9333;
+const PORT = Number(process.env.CDP_PORT ?? 9333); // another port when someone else runs the suite too
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
   "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "cdp-"))}`,
@@ -305,8 +305,18 @@ try {
   // BUG-24: subject names on library cards are never squeezed (own line, full text for normal names)
   const subjFits = () => evaluate(`[...document.querySelectorAll(".card .meta .subj")].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.clientWidth > 40)`);
   check("BUG-24 1180px: card subject names fully visible", await subjFits());
+  // #7 BUG-27: the continue row gets the same two lines: subject first (whole), the edit time below it
+  const contFits = () => evaluate(`[...document.querySelectorAll(".continue-card .meta")].every((m) => { const s = m.querySelector(".subj"), t = m.querySelector(".time");
+    return s.scrollWidth <= s.clientWidth + 1 && t.getBoundingClientRect().top >= s.getBoundingClientRect().bottom - 1; })`);
+  const contShot = async (w, h, name) => { await size(w, h); await evaluate("document.querySelector('.continue').scrollIntoView()"); await shot(name); };
+  check("#7 1180px: continue row subject whole, time on its own line", await contFits());
+  await contShot(1180, 820, "polish-7-continue-1180.png");
   await size(900, 700);
   check("BUG-24 900px: card subject names fully visible", await subjFits());
+  check("#7 900px: continue row subject whole, time on its own line", await contFits());
+  await contShot(900, 700, "polish-7-continue-900.png");
+  await size(1024, 768);
+  check("#7 1024px: continue row subject whole, time on its own line", await contFits());
   await size(1180, 820);
   check("card shows pages + edited time", /2 หน้า.*แก้ไข/.test(await evaluate("[...document.querySelectorAll('.card')].find((c) => c.textContent.includes('Week 05')).textContent")));
   await clickText(".side-item", "Discrete Math");
@@ -884,11 +894,72 @@ try {
   await sleep(500);
   await shot("pdf-import-library-portrait.png");
   await size(1180, 820);
+  // #11: + สมุดใหม่ with a slow (600ms) write, then the user opens an old notebook at once → stays there; the new one is stored
+  await evaluate(`(() => { const real = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a);
+    if (a[1] === "readwrite") { const st = tx.objectStore("kv"), t0 = Date.now(); const keep = () => { if (Date.now() - t0 < 600) st.count().onsuccess = keep; }; st.count().onsuccess = keep; } return tx; }; })()`);
+  const before11 = (await savedNbs()).length;
+  await evaluate("document.querySelector('.lib-top .cta-btn').click()");
+  await sleep(100);
+  await openNb("Week 05");
+  await sleep(1200);
+  check("#11 slow Quick Create + opening an old notebook: stays on the old one, new one stored", (await evaluate("document.querySelector('.nb-title')?.textContent")) === "Week 05: Double Integrals & Polar" && (await savedNbs()).length === before11 + 1);
+  await reload();
+
+  // #13/#14: the iPad app (Tauri internals mocked + touch screen): Files location in the message; share = native popover on the button
+  const ipad = await send("Page.addScriptToEvaluateOnNewDocument", { source: `window.__calls = []; window.__TAURI_INTERNALS__ = { transformCallback: () => 0,
+    invoke: async (cmd, args, opts) => { window.__calls.push({ cmd, args: cmd === "save_pdf" ? null : args });
+      if (cmd === "save_pdf") return decodeURIComponent(opts.headers["x-file-name"]); // iPad: Rust returns the file name only
+      return null; } };` });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await reload();
+  await click("เมนูสมุด Week 05: Double Integrals & Polar");
+  await clickText(".popover .menu-item", "ส่งออก PDF");
+  await typeInto("dialog input", "ipad-test.pdf");
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  for (let i = 0; i < 50 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")); i++) await sleep(200);
+  const doneMsg = await evaluate("document.querySelector('dialog .done')?.textContent ?? ''");
+  check("#14 iPad: export message shows Files › On My iPad › CEDT Notes, not the sandbox path", doneMsg === "ส่งออก PDF สำเร็จ — Files › On My iPad › CEDT Notes › ipad-test.pdf", doneMsg);
+  await shot("polish-14-ipad-export-message.png");
+  const btn = await evaluate("(() => { const b = [...document.querySelectorAll('dialog button')].find((x) => x.textContent.includes('แชร์')); const r = b.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; })()");
+  await clickText("dialog button", "แชร์");
+  const share = await evaluate("window.__calls.find((c) => c.cmd === 'share_pdf')?.args ?? null");
+  check("#13 iPad: share asks the native popover for the saved file (by name only), anchored on the share button", !!share && share.name === "ipad-test.pdf" && !("path" in share) && JSON.stringify(share.rect) === JSON.stringify(btn), JSON.stringify(share));
+  await clickText("dialog .secondary-btn", "ปิด");
+  await send("Page.removeScriptToEvaluateOnNewDocument", { identifier: ipad.identifier });
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await reload();
 
   // BUG-25: the title clamp sits on an inner span (WebKit ignores -webkit-line-clamp on <button>)
   await openNb("Week 05");
   check("BUG-25 title ellipsis on inner span", await evaluate(`(() => { const sp = document.querySelector("button.nb-title > span");
     return !!sp && getComputedStyle(sp).webkitLineClamp === "1" && getComputedStyle(sp.parentElement).webkitLineClamp !== "1"; })()`));
+  // #8 (BUG-28): the selected colour stays in view of the scrolling colour row after a resize and after picking a colour
+  await size(375, 700);
+  const selVisible = () => evaluate(`(() => { const row = document.querySelector(".swatches"), sel = row.querySelector('[aria-pressed="true"]');
+    const a = row.getBoundingClientRect(), b = sel.getBoundingClientRect(); return b.left >= a.left - 1 && b.right <= a.right + 1; })()`);
+  const rowScrolls = await evaluate("(() => { const r = document.querySelector('.swatches'); return r.scrollWidth > r.clientWidth; })()");
+  await click("สีดำ");
+  await evaluate("(() => { document.querySelector('.swatches').scrollLeft = 9999; })()");
+  const hiddenFirst = !(await selVisible());
+  await evaluate("window.dispatchEvent(new Event('resize'))");
+  await sleep(300);
+  check("#8 resize brings the selected colour back into view", rowScrolls && hiddenFirst && (await selVisible()), `(scrolls=${rowScrolls}, hiddenFirst=${hiddenFirst})`);
+  await click("สีม่วง");
+  await sleep(300);
+  check("#8 picking the last colour keeps it in view", await selVisible());
+  await click("สีดำ");
+  await sleep(300);
+  // #9: at 375 / 320px the size chip stays inside the tool capsule
+  const chipInside = () => evaluate(`(() => { const t = document.querySelector(".toolbar").getBoundingClientRect(), c = document.querySelector(".size-chip").getBoundingClientRect();
+    return c.left >= t.left - 0.5 && c.right <= t.right + 0.5 && c.width >= 44; })()`);
+  check("#9 375px: size chip inside the capsule, ≥ 44px", await chipInside());
+  await shot("polish-8-9-375.png");
+  await size(320, 640);
+  // 320px is below #9's scope: 7 tools × 44px (308px) can't fit the ~288px capsule without shrinking touch targets
+  results.push(`INFO #9 320px (out of scope): chip inside=${await chipInside()} ` + await evaluate(`(() => { const t = document.querySelector(".toolbar"), r = t.getBoundingClientRect();
+    return "capsule " + Math.round(r.width) + "px, content " + t.scrollWidth + "px"; })()`));
+  await size(1180, 820);
+
   // BUG-26: Split View widths, save error: the retry button is not covered
   await evaluate(`IDBObjectStore.prototype.put = function () { throw new DOMException("disk full (test)", "QuotaExceededError"); }`);
   await pen(range(20, (t) => [200 + t * 200, 300, 0.5]), await geo());
