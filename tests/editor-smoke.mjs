@@ -619,6 +619,11 @@ try {
     return { left: r.left + (r.width - ${w} * fit) / 2, top: r.top + (wide ? (r.height - ${h} * fit) / 2 : 16), fit, w: ${w} * fit, h: ${h} * fit, stage: [r.left, r.top, r.right, r.bottom] }; })()`);
   const px = (gp, x, y) => evaluate(`(() => { const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), d = c.width / r.width;
     return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data].slice(0, 3); })()`);
+  // waits until the canvas box is the same for 3 frames in a row (max 2 s): the editor refits the page in a
+  // ResizeObserver callback, which can run a frame after layout, so a pen stroke sent earlier lands off by the change
+  const settled = () => evaluate(`new Promise((res) => { const c = document.querySelector('canvas'), t = performance.now(); let last = "", same = 0;
+    const tick = () => { const r = c.getBoundingClientRect(), k = [r.left, r.top, r.width, r.height].join(); same = k === last ? same + 1 : 0; last = k;
+      if (same >= 3 || performance.now() - t > 2000) res(Math.round(performance.now() - t)); else requestAnimationFrame(tick); }; requestAnimationFrame(tick); })`);
   const dark = (rgb) => rgb[0] + rgb[1] + rgb[2] < 90;
   const white = (rgb) => rgb.every((v) => v > 235);
   // the PDF page is rendered by pdf.js and cached with canvas.toBlob, which Chrome runs in idle time: slow on a runner, allow 30 s
@@ -725,11 +730,14 @@ try {
   check("AC-PDF-IMP-03 16:9 page fits whole at 100%, above the bottom capsule", await evaluate(`(() => { const d = document.querySelector(".dock").getBoundingClientRect(), z = document.querySelector('[aria-label="รีเซ็ตซูม"]').textContent;
     return z === "100%" && ${gp.left} >= ${gp.stage[0]} && ${gp.left + gp.w} <= ${gp.stage[2]} + 0.5 && ${gp.top} >= ${gp.stage[1]} && ${gp.top + gp.h} <= d.top; })()`));
   check("AC-PDF-IMP-03 PDF page image drawn", await bgLoaded(1123, 632));
+  await settled(); gp = await geoPage(1123, 632); // measure right before drawing (issue #36: once off by 24 page units)
+  const box = await evaluate("(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(','); })()");
   await pen(range(60, (t) => [2 + t * 1160, 520, 0.6]), gp); // left edge → past the right edge
   await sleep(1200);
   const edgePts = (await rawNb("Lecture Slides 16x9")).pages[0].strokes[0]?.pts ?? [];
   const xs = edgePts.filter((_, i) => i % 3 === 0);
-  check("AC-PDF-IMP-03 ink reaches both edges of the slide, clamped to it", Math.min(...xs) <= 3 && Math.max(...xs) === 1123, `(${Math.min(...xs)}..${Math.max(...xs)})`);
+  check("AC-PDF-IMP-03 ink reaches both edges of the slide, clamped to it", Math.min(...xs) <= 3 && Math.max(...xs) === 1123,
+    `(${Math.min(...xs)}..${Math.max(...xs)}) first=${edgePts.slice(0, 3)} gp=${Math.round(gp.left)},${Math.round(gp.top)} fit=${gp.fit.toFixed(4)} canvas=${box}`);
   // AC-PDF-IMP-04: highlighter over the black bar multiplies (text stays black); eraser / clear touch only ink
   await click("ไฮไลต์");
   await pen(range(30, (t) => [200 + t * 500, 142, 0.5]), gp);
