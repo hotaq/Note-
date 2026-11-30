@@ -14,7 +14,8 @@ const LEGACY = "cedt-notes:v1:sample", PENDING = "cedt-notes:pending";
 const NB = "qa"; // id of the notebook the editor sections work in
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), "cdp-qa-"));
-const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+const chrome = spawn(process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+  ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean),
   "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
   "--no-first-run", "--hide-scrollbars", "about:blank",
 ], { stdio: "ignore" });
