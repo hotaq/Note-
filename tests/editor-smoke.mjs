@@ -226,10 +226,10 @@ try {
   check("pinch adds no stroke", (await strokes()) === drawn);
   // iPad pinch bug: real iPad fingers report 62.6–125.1px; the old 80px palm cut-off dropped them, so pinch never zoomed
   const zoomNow = async () => parseInt(await evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent"));
-  const ipad = (d) => [{ x: 600 - d, y: 450, radiusX: 41.7, radiusY: 41.7, id: 1 }, { x: 600 + d, y: 450, radiusX: 62.6, radiusY: 62.6, id: 2 }];
+  const fingers = (d) => [{ x: 600 - d, y: 450, radiusX: 41.7, radiusY: 41.7, id: 1 }, { x: 600 + d, y: 450, radiusX: 62.6, radiusY: 62.6, id: 2 }];
   const pinch = async (from, to, end = "touchEnd") => {
-    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: ipad(from) });
-    for (let d = from + 5; d <= to; d += 5) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: ipad(d) });
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(from) });
+    for (let d = from + 5; d <= to; d += 5) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(d) });
     await send("Input.dispatchTouchEvent", { type: end, touchPoints: [] });
   };
   await click("รีเซ็ตซูม");
