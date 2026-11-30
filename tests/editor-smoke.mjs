@@ -1243,6 +1243,19 @@ try {
   const hl = await penDrag(at3, range(30, (t) => [250 + t * 300, 300]), [[400, 300], [330, 300]], async () => { await size(1180, 821); await size(1180, 820); await settled(); });
   check("INK-03 A4: a highlighter dragged over pen ink stays under it while dragging (= after pen-up), also after a resize",
     near(hl.during[0], hl.after[0]) && near(hl.during[0], [59, 91, 219]) && near(hl.during[1], hl.after[1]) && !near(hl.after[1], [255, 255, 255]), JSON.stringify(hl));
+  // INK-04 (iPad log): WebKit took a short Pencil stroke for a tap (synthetic click after pen-up), then swallowed the
+  // next stroke started within its double-tap wait. The canvas cancels its touches: a tap there makes no click, and
+  // touch events reach it cancelable-and-cancelled, while pointer input still works
+  const tapClicks = await evaluate(`(() => { window.__clicks = 0; document.querySelector("canvas").addEventListener("click", () => window.__clicks++); return true; })()`);
+  const tap = async (x, y) => { const tp = [{ x, y, radiusX: 2, radiusY: 2, id: 9 }];
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: tp }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(400); };
+  for (const x of [300, 340, 380]) await tap(at3([x, 600]).x, at3([x, 600]).y); // three quick taps, double-tap timing included
+  const cancelled = await evaluate(`(() => { const e = new TouchEvent("touchstart", { cancelable: true, bubbles: true }); document.querySelector("canvas").dispatchEvent(e); return e.defaultPrevented; })()`);
+  const beforeTap = await strokes();
+  await click("ปากกา");
+  await pen([[300, 650, 0.5], [360, 660, 0.5]], g3);
+  check("INK-04 canvas touches are cancelled: no synthetic click from a tap, pen still draws",
+    tapClicks && (await evaluate("window.__clicks")) === 0 && cancelled && (await strokes()) === beforeTap + 1, `(clicks ${await evaluate("window.__clicks")}, touchstart cancelled ${cancelled})`);
   await back();
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
