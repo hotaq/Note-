@@ -67,10 +67,8 @@ async fn save_pdf(app: tauri::AppHandle, request: tauri::ipc::Request<'_>) -> Re
 async fn share_pdf(window: tauri::WebviewWindow, name: String, rect: [f64; 4]) -> Result<(), String> {
     #[cfg(target_os = "ios")]
     {
-        let mut ticket = share::Ticket::reserve().ok_or("share_pdf: a sheet is already open")?;
         let doc = window.path().document_dir().map_err(|e| e.to_string())?;
-        let copy = ticket.copy(&doc, &name, &share::base())?;
-        ios::present_share_sheet(&window, ticket, &copy, rect)
+        share::request(&doc, &name, &share::base(), |ticket, copy| ios::present_share_sheet(&window, ticket, copy, rect))
     }
     #[cfg(not(target_os = "ios"))]
     {
@@ -106,6 +104,14 @@ mod share {
     #[cfg_attr(test, allow(dead_code))]
     pub fn sweep(base: &Path) {
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    /// One share tap. A sheet already open (a second tap) → Ok and nothing else: no copy, no second sheet, and no
+    /// error for the user to see (BUG-38). Otherwise the copy goes to `present`, which owns the ticket from then on.
+    pub fn request(doc: &Path, name: &str, base: &Path, present: impl FnOnce(Ticket, &Path) -> Result<(), String>) -> Result<(), String> {
+        let Some(mut ticket) = Ticket::reserve() else { return Ok(()) };
+        let copy = ticket.copy(doc, name, base)?;
+        present(ticket, &copy)
     }
 
     /// The sheet reservation plus this request's copy. Dropping it (sheet closed, cancel, any failure) removes
@@ -335,6 +341,11 @@ mod tests {
         // a second request while the first sheet is up is refused before touching anything
         assert!(share::Ticket::reserve().is_none());
         assert!(copy.exists());
+        // BUG-38: a second tap while the sheet is up is quietly ignored: Ok, nothing presented, no new copy
+        let before = std::fs::read_dir(&base).unwrap().count();
+        assert_eq!(share::request(&doc, "a.pdf", &base, |_, _| panic!("a second sheet")), Ok(()));
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), before);
+        assert!(copy.exists() && share::Ticket::reserve().is_none());
         // sheet closed → copy gone, reservation free; the next request gets a new folder
         drop(first);
         assert!(!copy.parent().unwrap().exists());
@@ -342,6 +353,15 @@ mod tests {
         let copy2 = next.copy(&doc, "a.pdf", &base).unwrap();
         assert_ne!(copy2.parent(), copy.parent());
         drop(next);
+        // a free request copies and hands the ticket to the sheet; errors still reach the caller
+        let mut shown = None;
+        assert_eq!(share::request(&doc, "a.pdf", &base, |t, c| { shown = Some((t, c.to_path_buf())); Ok(()) }), Ok(()));
+        let (t, c) = shown.take().unwrap();
+        assert!(c.exists() && share::Ticket::reserve().is_none());
+        drop(t);
+        assert!(!c.exists());
+        assert_eq!(share::request(&doc, "link.pdf", &base, |_, _| panic!("no sheet")), Err("share_pdf: not an exported PDF".into()));
+        assert!(share::Ticket::reserve().is_some()); // freed again (dropped right away)
         // refused sources leave nothing behind
         for bad in ["link.pdf", "inner-link.pdf", "dir.pdf", "pipe.pdf", "missing.pdf", "sub/b.pdf", "../secret.pdf", ".a.pdf", "c.txt", ""] {
             let mut t = share::Ticket::reserve().unwrap();
