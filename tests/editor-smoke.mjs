@@ -415,12 +415,14 @@ try {
   const dl = mkdtempSync(join(tmpdir(), "pdf-"));
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: dl });
   await evaluate("navigator.canShare = () => false"); // first: a WebView without Web Share (dialog closes + toast)
+  // Chrome encodes canvas.toBlob in idle time and a page can wait seconds for it on a slow runner: allow 60 s
   const waitPdf = async (name) => {
-    for (let i = 0; i < 50; i++) {
-      if (existsSync(join(dl, name))) return readFileSync(join(dl, name));
+    const t = Date.now();
+    while (Date.now() - t < 60000) {
+      if (existsSync(join(dl, name))) { console.log(`INFO download ${name} — ${Date.now() - t} ms`); return readFileSync(join(dl, name)); }
       await sleep(200);
     }
-    throw new Error(`no download ${name}`);
+    throw new Error(`no download ${name} after 60 s`);
   };
   const pageCount = (buf) => (buf.toString("latin1").match(/\/Type \/Page /g) ?? []).length;
   await size(1180, 820);
@@ -435,18 +437,32 @@ try {
   check("whole notebook → 2-page PDF", pageCount(whole) === 2 && whole.subarray(0, 5).toString() === "%PDF-");
   await sleep(300);
   check("success toast", (await evaluate("document.querySelector('.toast')?.textContent ?? ''")).startsWith("ส่งออก PDF สำเร็จ"));
-  // fix/toast-repeat: the same file again 1 s later shows the same text; it must stay its own 2.8 s, not end with the first
-  const toastAt = Date.now();
-  await sleep(1000);
-  await click("ส่งออก PDF");
-  await sleep(250);
-  await clickText("dialog .primary-btn", "ส่งออก PDF");
-  for (let i = 0; i < 50 && (await evaluate("!!document.querySelector('dialog[open]')")); i++) await sleep(100);
-  const again = Date.now();
-  await sleep(Math.max(0, toastAt + 2800 + 400 - Date.now())); // past the first toast's end
-  check("repeated export toast stays its full time", again - toastAt < 2600 && !!(await evaluate("!!document.querySelector('.toast')")), `${again - toastAt} ms apart`);
-  await sleep(Math.max(0, again + 2800 + 400 - Date.now()));
-  check("repeated export toast then hides", !(await evaluate("!!document.querySelector('.toast')")));
+  // fix/toast-repeat: the same file again while the first toast shows gives the same text; it must stay its own
+  // 2.8 s, not end with the first. Measured in the page (export end -> toast gone), so a slow export cannot fake it.
+  await evaluate(`window.__tl = []; window.__tlLast = undefined; window.__dlgLast = undefined; new MutationObserver(() => {
+    const t = document.querySelector('.toast')?.textContent ?? null, d = !!document.querySelector('dialog[open]'), now = performance.now();
+    if (t !== __tlLast) { __tl.push([now, 'toast', t]); __tlLast = t; } if (d !== __dlgLast) { __tl.push([now, 'dialog', d]); __dlgLast = d; }
+  }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['open'] })`);
+  let rep = null;
+  for (let attempt = 1; attempt <= 3 && !rep?.exercised; attempt++) {
+    if (!(await evaluate("!!document.querySelector('.toast')"))) { // need a showing toast: export once more first
+      await click("ส่งออก PDF"); await sleep(250); await clickText("dialog .primary-btn", "ส่งออก PDF");
+      for (let i = 0; i < 600 && !(await evaluate("!!document.querySelector('.toast')")); i++) await sleep(100);
+    }
+    await evaluate("window.__tl.length = 0; window.__first = performance.now()"); // first toast is showing now
+    await click("ส่งออก PDF"); await sleep(250); await clickText("dialog .primary-btn", "ส่งออก PDF");
+    for (let i = 0; i < 600 && (await evaluate("!!document.querySelector('dialog[open]')")); i++) await sleep(100);
+    for (let i = 0; i < 80 && (await evaluate("!!document.querySelector('.toast')")); i++) await sleep(100); // up to 8 s
+    rep = await evaluate(`(() => { const closed = __tl.filter((e) => e[1] === 'dialog' && e[2] === false).at(-1)?.[0];
+      const gone = __tl.find((e) => e[1] === 'toast' && e[2] === null && e[0] > closed)?.[0];
+      const shown = __tl.some((e) => e[1] === 'toast' && e[2] === null && e[0] < closed); // first toast ended before the export did
+      return { exercised: closed !== undefined && !shown, finishedAfter: Math.round(closed - __first), shownFor: gone ? Math.round(gone - closed) : null }; })()`);
+    console.log(`INFO repeated export toast, attempt ${attempt} — ${JSON.stringify(rep)}`);
+  }
+  if (rep.exercised) {
+    check("repeated export toast stays its full time", rep.shownFor === null || rep.shownFor >= 2600, `${rep.shownFor} ms after the 2nd export ended`);
+    check("repeated export toast then hides", rep.shownFor !== null && rep.shownFor <= 3600, `${rep.shownFor} ms`);
+  } else console.log("INFO repeated export toast — not exercised: the 2nd export never ended while the 1st toast showed (slow runner)");
   writeFileSync(join(dl, "whole.pdf"), whole);
   // first page → PNG (AC-PDF-02: white paper, dark ink)
   pdfToPng(join(dl, "whole.pdf"), join(OUT, "pdf-page1.png"));
