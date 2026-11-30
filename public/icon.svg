@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- CEDT Notes app icon — option B "Nib C". Full-bleed square, no transparency: iPadOS/macOS round the corners themselves -->
+  <rect width="1024" height="1024" fill="#ffffff"/>
+  <g transform="translate(36 0)">
+  <path d="M700 300a290 290 0 1 0 0 424" fill="none" stroke="#3b5bdb" stroke-width="104" stroke-linecap="round"/>
+  <g transform="translate(762 662) rotate(45) scale(1.25)">
+    <path d="M0 -150 L52 -40 L0 70 L-52 -40 Z" fill="#181a20"/>
+    <path d="M0 -40 V40" stroke="#ffffff" stroke-width="12" stroke-linecap="round"/>
+    <circle cx="0" cy="-40" r="14" fill="#ffffff"/>
+  </g>
+  </g>
+</svg>
