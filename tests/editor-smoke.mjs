@@ -527,7 +527,8 @@ try {
   await clickText("dialog .primary-btn", "ส่งออก PDF");
   // wait for the success message, not the file: headless Chrome sometimes blocks a 3rd automatic download
   // from the same page (downloads themselves are already checked above)
-  for (let i = 0; i < 50 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")).includes("สำเร็จ"); i++) await sleep(200);
+  // a runner can take > 10 s for an export (8 s seen in the toast check above; #46 CI failed twice at 10 s): allow 30 s
+  for (let i = 0; i < 150 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")).includes("สำเร็จ"); i++) await sleep(200);
   check("share button shown after export", await shareBtn());
   await shot("pdf-share-button.png");
   await clickText("dialog button", "แชร์");
