@@ -23,8 +23,6 @@ const ICON: Record<string, string> = {
   pages: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   paper: "M4 4h16v16H4zM4 9.3h16M4 14.6h16M9.3 4v16M14.6 4v16",
   more: "M5 12h.01M12 12h.01M19 12h.01",
-  left: "M15 18l-6-6 6-6",
-  right: "M9 6l6 6-6 6",
   plus: "M12 5v14M5 12h14",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13",
   close: "M6 6l12 12M18 6L6 18",
@@ -187,7 +185,6 @@ const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend"] as const;
 const ownTouch = (e: TouchEvent) => e.cancelable && e.preventDefault();
 const PALM_PX = 150;
 // the live highlighter on a PDF page blends as the page draws it (multiply); pen ink is drawn as is
-const LIVE_HL_ON_PDF: CSSProperties = { mixBlendMode: "multiply" };
 
 type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
 type Ask = { text: string; ok: string; run: () => void };
@@ -221,8 +218,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
 
   const canvas = useRef<HTMLCanvasElement>(null); // the page and its saved ink: repainted only when they change
   const overlay = useRef<HTMLCanvasElement>(null); // the stroke being written + the eraser ring, drawn every frame
-  // what the page layer shows now, so it is repainted only when that changes
-  const painted = useRef<{ page: Page | null; strokes: Stroke[]; bg: unknown; view: string }>({ page: null, strokes: [], bg: null, view: "" });
+  // what the page layer shows now, so it is repainted only when that changes (continuous scroll: every visible page)
+  const painted = useRef<{ pages: Page[]; strokes: Stroke[][]; bgs: unknown[]; view: string }>({ pages: [], strokes: [], bgs: [], view: "" });
   const overlayInk = useRef(false);
   // the live pen stroke on the overlay: segments < done are final; box = the unfinished end + predicted tail of the last frame
   const shown = useRef<{ live: Stroke | null; done: number; box: number[] | null; view: string }>({ live: null, done: 1, box: null, view: "" });
@@ -231,7 +228,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const swatchRow = useRef<HTMLDivElement>(null);
   const dlg = useRef<HTMLDialogElement>(null);
   const view = useRef({ w: 0, h: 0, fit: 1, zoom: 1, ox: 0, oy: 0 });
-  const hist = useRef(new WeakMap<Page, History>());
+  const hist = useRef<History>({ undo: [], redo: [] }); // one history for the notebook (spec §4)
   const cur = useRef<Cur>({ ...IDLE });
   const touches = useRef(new Map<number, { x: number; y: number }>());
   const mousePan = useRef(false);
@@ -239,62 +236,82 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const dirty = useRef(false);
   const timer = useRef(0);
   const raf = useRef(0);
+  const glide = useRef(0); // inertia frame after a one-finger flick
+  const trail = useRef<number[][]>([]); // [time, x, y] of the panning finger, for the flick speed
+  const pinched = useRef(false); // this touch gesture zoomed: no inertia after it
   const saving = useRef<Promise<boolean> | null>(null);
 
   const page = nb.pages[nb.current];
-  const histOf = (p: Page) => {
-    let x = hist.current.get(p);
-    if (!x) hist.current.set(p, (x = { undo: [], redo: [] }));
-    return x;
-  };
-  const h = () => histOf(page);
 
   // Two layers (Pencil lag on iPad): before, every pointermove repainted the whole page (paper, PDF image, every
-  // stroke); now a frame while writing draws only the live stroke (+ its predicted tail) on the overlay
+  // stroke); now a frame while writing draws only the live stroke (+ its predicted tail) on the overlay.
+  // Continuous scroll: the pages that cross the stage are drawn one under another (spec §1, §7.1)
   function render() {
-    const c = canvas.current, o = overlay.current;
-    if (!c || !o) return;
-    const v = view.current, s = v.fit * v.zoom, css = cssReader(), p = nb.pages[nb.current];
-    const bg = p.pdf && pdfbg.pageImage(p.pdf, onImage), key = `${c.width}x${c.height}:${s}:${v.ox}:${v.oy}:${p.bg}`;
-    const ctx = c.getContext("2d")!, last = painted.current, n = last.strokes.length;
-    const toView = (g: CanvasRenderingContext2D) => g.setTransform(DPR * s, 0, 0, DPR * s, DPR * v.ox, DPR * v.oy);
-    if (last.page === p && last.bg === bg && last.view === key && last.strokes !== p.strokes &&
-      p.strokes.length === n + 1 && p.strokes[n - 1] === last.strokes[n - 1] && p.strokes[n].tool === "pen") {
-      toView(ctx); // one pen stroke added on top: draw just that one (pens are the top layer, so the page looks the same)
-      drawStroke(ctx, p.strokes[n], inkCss(p, css));
-    } else if (last.page !== p || last.bg !== bg || last.view !== key || last.strokes !== p.strokes) {
+    const c = canvas.current, o = overlay.current, v = view.current;
+    if (!c || !o || !v.w) return; // not measured yet: the middle line would pick page 1
+    const t0 = performance.now(), L = ink.layout(nb.pages);
+    ink.clampView(v, v.fit * v.zoom, ink.docHeight(L));
+    const s = v.fit * v.zoom, css = cssReader();
+    // the current page = the one under the stage's middle line (§3); scrolling is not an edit: no "saving" flash,
+    // it is stored with the next save or when leaving / hiding the app
+    const now = ink.pageAt(L, (v.h / 2 - v.oy) / s);
+    setCurrent(now);
+    const vis = L.flatMap((r, i) => (v.oy + r.top * s < v.h && v.oy + (r.top + r.h) * s > 0 ? [i] : []));
+    // PDF images for at most the 4 visible pages nearest the middle: with a prefetched neighbour they fit the
+    // 5-bitmap cache, so zoomed out to 50% the pages don't evict each other in a loop
+    const near = vis.filter((i) => nb.pages[i].pdf).sort((a, b) => Math.abs(a - now) - Math.abs(b - now)).slice(0, 4);
+    const pages = vis.map((i) => nb.pages[i]), strokes = pages.map((p) => p.strokes);
+    const bgs = vis.map((i) => nb.pages[i].pdf && (near.includes(i) ? pdfbg.pageImage(nb.pages[i].pdf!, onImage) : "loading"));
+    const key = `${c.width}x${c.height}:${s}:${v.ox}:${v.oy}:${pages.map((p) => p.bg)}`;
+    const ctx = c.getContext("2d")!, last = painted.current;
+    const onPage = (g: CanvasRenderingContext2D, i: number) => {
+      const k = DPR * s * L[i].k;
+      g.setTransform(k, 0, 0, k, DPR * v.ox, DPR * (v.oy + L[i].top * s));
+    };
+    const same = last.view === key && pages.length === last.pages.length && pages.every((p, j) => p === last.pages[j] && bgs[j] === last.bgs[j]);
+    const diff = same ? strokes.flatMap((x, j) => (x !== last.strokes[j] ? [j] : [])) : [];
+    const j = diff[0], a = strokes[j], n = last.strokes[j]?.length;
+    if (diff.length === 1 && a.length === n + 1 && a[n - 1] === last.strokes[j][n - 1] && a[n].tool === "pen") {
+      onPage(ctx, vis[j]); // one pen stroke added on top: draw just that one (pens are the top layer, so the page looks the same)
+      drawStroke(ctx, a[n], inkCss(pages[j], css));
+    } else if (!same || diff.length) {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, c.width, c.height);
-      toView(ctx);
-      ctx.save();
-      ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
-      ctx.shadowBlur = 18 * DPR;
-      ctx.shadowOffsetY = 4 * DPR;
-      ctx.fillStyle = css("--paper-bg");
-      ctx.fillRect(0, 0, ...ink.pageSize(p));
-      ctx.restore();
-      drawPage(ctx, p, css, bg);
+      pages.forEach((p, j) => {
+        onPage(ctx, vis[j]);
+        ctx.save();
+        ctx.shadowColor = "rgba(15, 23, 42, 0.14)";
+        ctx.shadowBlur = 18 * DPR;
+        ctx.shadowOffsetY = 4 * DPR;
+        ctx.fillStyle = css("--paper-bg");
+        ctx.fillRect(0, 0, ...ink.pageSize(p));
+        ctx.restore();
+        drawPage(ctx, p, css, bgs[j]);
+      });
     }
-    painted.current = { page: p, strokes: p.strokes, bg, view: key };
-    c.dataset.strokes = String(p.strokes.length); // for Tester (AC-GES-01)
+    painted.current = { pages, strokes, bgs, view: key };
 
-    const g = o.getContext("2d")!, live = cur.current.live, e = cur.current.eraser, sh = shown.current;
+    const g = o.getContext("2d")!, { live, eraser: e, page: lp } = cur.current, sh = shown.current;
     const more = live?.tool === "pen" && sh.live === live && sh.view === key; // same pen stroke: add to what is shown
     if (overlayInk.current && !more) {
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, o.width, o.height);
       Object.assign(sh, { done: 1, box: null });
     }
-    toView(g);
-    const pred = predicted.current, ic = inkCss(p, css);
-    if (live?.tool === "hl") {
+    // the live stroke is drawn in the units of the page it started on: scale ls, that page's top at loy
+    const li = lp ? nb.pages.indexOf(lp) : -1, ls = li < 0 ? s : s * L[li].k, loy = li < 0 ? v.oy : v.oy + L[li].top * s;
+    const toLive = (g: CanvasRenderingContext2D) => g.setTransform(DPR * ls, 0, 0, DPR * ls, DPR * v.ox, DPR * loy);
+    toLive(g);
+    o.style.mixBlendMode = lp?.pdf && live?.tool === "hl" ? "multiply" : ""; // a live highlighter on a PDF page multiplies like the saved one
+    const pred = predicted.current, ic = lp ? inkCss(lp, css) : css;
+    if (live?.tool === "hl" && lp) {
       const h = pred.length ? { ...live, pts: live.pts.concat(pred) } : live;
       drawStroke(g, h, ic); // one path: redrawn whole
       // on the page the pens lie above the highlighter: cut them out of it, so the page's ink shows through unchanged
       const xs = h.pts.filter((_, j) => j % 3 === 0), ys = h.pts.filter((_, j) => j % 3 === 1), r = h.size / 2 + 2;
       const box = [Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r];
       g.globalCompositeOperation = "destination-out";
-      for (const k of p.strokes) if (k.tool === "pen") drawStroke(g, k, ic, 1, undefined, box);
+      for (const k of lp.strokes) if (k.tool === "pen") drawStroke(g, k, ic, 1, undefined, box);
       g.globalCompositeOperation = "source-over";
     }
     else if (live?.pts.length) {
@@ -308,23 +325,24 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
         g.beginPath();
         g.rect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
         g.clip();
-        toView(g);
-        const paper = (X: number, o: number) => (X / DPR - o) / s;
-        drawStroke(g, live, ic, 1, sh.done, [paper(b[0], v.ox), paper(b[1], v.oy), paper(b[2], v.ox), paper(b[3], v.oy)]);
+        toLive(g);
+        const paper = (X: number, o: number) => (X / DPR - o) / ls;
+        drawStroke(g, live, ic, 1, sh.done, [paper(b[0], v.ox), paper(b[1], loy), paper(b[2], v.ox), paper(b[3], loy)]);
         g.restore();
-        toView(g);
+        toLive(g);
       }
       const done = Math.max(1, m - 1); // segment m-1 still changes when the next sample comes
       drawStroke(g, live, ic, sh.done, done);
       const k = (done - 1) * 3, i = (m - 1) * 3;
       const tail = m === 1 ? q.slice(0, 3) : [done > 1 ? (q[k] + q[i]) / 2 : q[0], done > 1 ? (q[k + 1] + q[i + 1]) / 2 : q[1], q[i + 2], ...q.slice(i), ...pred];
       drawStroke(g, { ...live, pts: tail }, ic);
-      const xs = tail.filter((_, j) => j % 3 === 0), ys = tail.filter((_, j) => j % 3 === 1), r = ink.penWidth(live.size, 1) / 2 + 2 / s;
-      const dev = (x: number, o: number) => DPR * (x * s + o);
-      Object.assign(sh, { done, box: [Math.floor(dev(Math.min(...xs) - r, v.ox)), Math.floor(dev(Math.min(...ys) - r, v.oy)),
-        Math.ceil(dev(Math.max(...xs) + r, v.ox)), Math.ceil(dev(Math.max(...ys) + r, v.oy))] });
+      const xs = tail.filter((_, j) => j % 3 === 0), ys = tail.filter((_, j) => j % 3 === 1), r = ink.penWidth(live.size, 1) / 2 + 2 / ls;
+      const dev = (x: number, o: number) => DPR * (x * ls + o);
+      Object.assign(sh, { done, box: [Math.floor(dev(Math.min(...xs) - r, v.ox)), Math.floor(dev(Math.min(...ys) - r, loy)),
+        Math.ceil(dev(Math.max(...xs) + r, v.ox)), Math.ceil(dev(Math.max(...ys) + r, loy))] });
     }
     if (e) {
+      g.setTransform(DPR * s, 0, 0, DPR * s, DPR * v.ox, DPR * v.oy); // the eraser ring is in column units
       g.setLineDash([4 / s, 4 / s]);
       g.lineWidth = 1.2 / s;
       g.strokeStyle = css("--text-secondary");
@@ -335,22 +353,60 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     }
     overlayInk.current = !!(live || e);
     Object.assign(sh, { live, view: key });
+    // for Tester (AC-GES-01, AC-SCR-07/09): strokes on the current page, pages drawn (from 1), render time
+    Object.assign(c.dataset, { strokes: nb.pages[now].strokes.length, drawn: vis.map((i) => i + 1).join(), current: now + 1, renderMs: (performance.now() - t0).toFixed(1) });
   }
   const draw = () => {
     if (!raf.current) raf.current = requestAnimationFrame(() => { raf.current = 0; render(); });
   };
   const onImage = useRef(() => draw()).current; // stable: a PDF page image has loaded
 
+  // v2: every page fits the column width, up to 860px wide in landscape (the stage already stops above the bottom capsule)
+  const fitWidth = (w: number) => (w >= 900 ? Math.min(860, w - 48) : w - 32) / ink.COL;
+  // 100%: fit width, the current page's top edge 16px below the stage top
   function fitView() {
-    const v = view.current, [w, h] = ink.pageSize(nb.pages[nb.current]), wide = w > h;
-    // v2: fit width, up to 860px wide in landscape (the stage already stops above the bottom capsule);
-    // landscape pages (slides) fit whole and centred
-    v.fit = wide ? Math.min((v.w - (v.w >= 900 ? 48 : 32)) / w, (v.h - 32) / h) : (v.w >= 900 ? Math.min(860, v.w - 48) : v.w - 32) / w;
-    v.zoom = 1;
-    v.ox = (v.w - w * v.fit) / 2;
-    v.oy = wide ? (v.h - h * v.fit) / 2 : 16;
+    view.current.fit = fitWidth(view.current.w);
+    view.current.zoom = 1;
+    scrollTo(nb.current);
+  }
+  // scrolling to a page is not an edit: no "saving" flash, the page is stored with the next save or when leaving
+  function setCurrent(i: number) {
+    if (i === nb.current) return;
+    nb.current = i;
+    dirty.current = true;
+    bump();
+  }
+  // page i's top edge to 16px (drawer, +, 100%, Home/End, Undo off screen); render() clamps and centres
+  function scrollTo(i: number) {
+    const v = view.current;
+    v.oy = ink.EDGE - ink.layout(nb.pages)[i].top * v.fit * v.zoom;
+    setCurrent(i); // now, not a frame later: the toolbar and menus follow at once
     bump();
     draw();
+  }
+  // Undo/Redo of a page that is not on screen: show it first (spec §4)
+  function reveal(i: number) {
+    const v = view.current, s = v.fit * v.zoom, r = ink.layout(nb.pages)[i];
+    if (v.oy + r.top * s >= v.h || v.oy + (r.top + r.h) * s <= 0) scrollTo(i);
+  }
+  function stopGlide() {
+    cancelAnimationFrame(glide.current);
+    glide.current = 0;
+  }
+  // Inertia (§2): keep moving at the flick's speed (px/ms), × 0.95 per 60 Hz frame, until < 0.02 px/ms or an edge
+  function startGlide(vx: number, vy: number) {
+    let last = performance.now();
+    const step = (t: number) => {
+      const v = view.current, dt = Math.max(0, t - last), ox = v.ox, oy = v.oy, f = 0.95 ** (dt / (1000 / 60));
+      last = t;
+      v.ox += vx * dt;
+      v.oy += vy * dt;
+      vx *= f;
+      vy *= f;
+      render(); // clamps at the edges
+      glide.current = Math.hypot(vx, vy) < 0.02 || (v.ox === ox && v.oy === oy) ? 0 : requestAnimationFrame(step);
+    };
+    glide.current = requestAnimationFrame(step);
   }
 
   function zoomAt(zoom: number, mx: number, my: number, fromX = mx, fromY = my) {
@@ -410,9 +466,14 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const r = canvas.current!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   };
-  const toPaper = ([sx, sy]: [number, number]) => {
+  // screen → column units (all pages stacked) and → page i's own units
+  const toCol = ([sx, sy]: [number, number]) => {
     const v = view.current, s = v.fit * v.zoom;
     return [(sx - v.ox) / s, (sy - v.oy) / s];
+  };
+  const toPage = (pt: [number, number], i: number): [number, number, ink.Slot] => {
+    const [x, y] = toCol(pt), r = ink.layout(nb.pages)[i];
+    return [x / r.k, (y - r.top) / r.k, r];
   };
   function capture(id: number) {
     try { canvas.current!.setPointerCapture(id); } catch { /* synthetic events have no capturable pointer */ }
@@ -421,33 +482,33 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   // Pencil pressure: an iPad sends 0 on some moves mid-stroke (and on pen-up); keep the last real value
   // instead of jumping to 0.5 (a blob in a light line, where real values are 0.02–0.25)
   function addSample(e: PointerEvent, up = false) {
-    const c = cur.current, [x, y] = toPaper(local(e));
+    const c = cur.current, [x, y, slot] = toPage(local(e), nb.pages.indexOf(c.page!)); // a stroke stays on its page (§2)
     if (c.live) {
       const p = c.live.pts, n = p.length, last = n ? p[n - 1] : 0.5;
       if (up && (!n || Math.hypot(p[n - 3] - x, p[n - 2] - y) < 0.5)) return;
       return ink.addPoint(c.live, x, y, e.pointerType !== "pen" ? 0.5 : !up && e.pressure > 0 ? e.pressure : last, ink.pageSize(c.page!));
     }
     if (!c.before) return; // pen held off the paper: active (blocks touch) but draws nothing
-    const p = c.page!, r = sizes.eraser, [px, py] = c.eraser ?? [x, y];
-    c.eraser = [x, y, r];
+    const p = c.page!, r = sizes.eraser, ring = c.eraser, [px, py] = ring ? [ring[0] / slot.k, (ring[1] - slot.top) / slot.k] : [x, y];
+    c.eraser = [x * slot.k, slot.top + y * slot.k, r * slot.k]; // the ring is drawn in column units
     p.strokes = ink.eraseAlong(p.strokes, px, py, x, y, r);
   }
   function predict(e: PointerEvent) {
     const s = cur.current.live, p = s?.pts ?? [], size = s && ink.pageSize(cur.current.page!);
     predicted.current = !size ? [] : (e.getPredictedEvents?.() ?? []).flatMap((ev) => {
-      const [x, y] = toPaper(local(ev));
+      const [x, y] = toPage(local(ev), nb.pages.indexOf(cur.current.page!));
       return [ink.clamp(x, 0, size[0]), ink.clamp(y, 0, size[1]), p[p.length - 1]];
     });
   }
   function startDraw(e: RPointerEvent) {
     e.preventDefault();
     if (cur.current.id !== null) endDraw(); // a new pointer finishes the previous gesture
-    const [x, y] = toPaper(local(e));
-    const onSheet = ink.onPaper(x, y, ink.pageSize(page)); // ink starts only on the sheet
+    const pt = local(e), i = ink.pageAt(ink.layout(nb.pages), toCol(pt)[1]), p = nb.pages[i], [x, y] = toPage(pt, i);
+    const onSheet = ink.onPaper(x, y, ink.pageSize(p)); // ink starts only on a sheet (not in the gap between pages)
     capture(e.pointerId);
     cur.current = {
-      ...IDLE, id: e.pointerId, type: e.pointerType, page,
-      before: tool === "eraser" ? page.strokes : null,
+      ...IDLE, id: e.pointerId, type: e.pointerType, page: p,
+      before: tool === "eraser" ? p.strokes : null,
       live: onSheet && tool !== "eraser" ? { tool, color: colors[tool], size: sizes[tool], pts: [] } : null,
     };
     addSample(e.nativeEvent);
@@ -457,11 +518,11 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const c = cur.current, p = c.page;
     cur.current = { ...IDLE };
     predicted.current = [];
-    if (p && c.live) ink.commit(p, histOf(p), [...p.strokes, c.live]);
+    if (p && c.live) ink.commit(p, hist.current, [...p.strokes, c.live]);
     else if (p && c.before && c.before !== p.strokes) {
       const after = p.strokes;
       p.strokes = c.before;
-      ink.commit(p, histOf(p), after); // whole eraser drag = one undo step
+      ink.commit(p, hist.current, after); // whole eraser drag = one undo step
     } else return draw();
     changed();
   }
@@ -478,6 +539,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
 
   function onDown(e: RPointerEvent) {
     setPop(null);
+    stopGlide(); // a new touch or the Pencil stops the inertia at once
     const t = e.pointerType;
     if (t === "touch") {
       if (cur.current.type === "pen") return; // palm rejection: ignore touches while the Pencil writes
@@ -485,6 +547,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       if (e.width > PALM_PX || e.height > PALM_PX) return;
       capture(e.pointerId);
       touches.current.set(e.pointerId, (([x, y]) => ({ x, y }))(local(e)));
+      if (touches.current.size === 1) (trail.current = []), (pinched.current = false);
+      else pinched.current = true;
       if (touches.current.size === 2 && cur.current.type === "touch") cancelDraw(); // second finger: pinch instead
       if (touches.current.size === 1 && fingerDraw) startDraw(e);
       return;
@@ -515,8 +579,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       return draw();
     }
     if (tool === "eraser" && e.pointerType !== "touch" && cur.current.id === null) {
-      const [x, y] = toPaper(local(e)); // hover preview of the eraser size
-      cur.current.eraser = [x, y, sizes.eraser];
+      const [x, y] = toCol(local(e)), L = ink.layout(nb.pages); // hover preview of the eraser size
+      cur.current.eraser = [x, y, sizes.eraser * L[ink.pageAt(L, y)].k];
       return draw();
     }
     const t = touches.current, prev = t.get(id);
@@ -527,6 +591,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       v.ox += x - prev.x;
       v.oy += y - prev.y;
       t.set(id, { x, y });
+      trail.current = [...trail.current.filter(([ts]) => ts > e.timeStamp - 80), [e.timeStamp, x, y]];
       return draw();
     }
     if (t.size === 2) {
@@ -538,7 +603,11 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   }
 
   function onUp(e: RPointerEvent) {
-    touches.current.delete(e.pointerId);
+    const t = touches.current, flick = t.size === 1 && t.has(e.pointerId) && !fingerDraw && !pinched.current && e.type === "pointerup";
+    t.delete(e.pointerId);
+    // the finger's speed over its last ~80ms (none if it stopped before lifting)
+    const tr = trail.current.filter(([ts]) => ts > e.timeStamp - 80), a = tr[0], b = tr[tr.length - 1];
+    if (flick && tr.length > 1 && b[0] > a[0]) startGlide((b[1] - a[1]) / (b[0] - a[0]), (b[2] - a[2]) / (b[0] - a[0]));
     if (e.pointerType === "mouse") mousePan.current = false;
     if (e.pointerId !== cur.current.id) return;
     if (e.type === "pointerup") addSample(e.nativeEvent, true);
@@ -546,37 +615,42 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   }
 
   // ---- actions ----
-  const doUndo = () => ink.undo(page, h()) && changed();
-  const doRedo = () => ink.redo(page, h()) && changed();
-  // edit=true when pages were added/removed (counts as "แก้ไขล่าสุด"); plain navigation is not an edit
-  const goPage = (i: number, edit = false) => {
-    if (cur.current.id !== null) endDraw(); // finish ink on the page it was drawn on
-    const size = String(ink.pageSize(page));
-    nb.current = ink.clamp(i, 0, nb.pages.length - 1);
-    if (String(ink.pageSize(nb.pages[nb.current])) !== size) fitView(); // slide ↔ A4: refit
-    changed(true, edit);
+  const undoRedo = (f: (h: History) => Page | null) => {
+    const p = f(hist.current);
+    if (!p) return;
+    reveal(nb.pages.indexOf(p));
+    changed();
+  };
+  const finishInk = () => cur.current.id !== null && endDraw(); // pages are about to change
+  const goPage = (i: number) => {
+    scrollTo(i);
+    setDrawer(false);
   };
   const addPage = () => {
+    finishInk();
     // after a PDF page: a normal sheet with the last paper chosen (spec §3.3)
     nb.pages.push(ink.newPage(page.pdf ? ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)) : page.bg));
-    goPage(nb.pages.length - 1, true);
+    scrollTo(nb.pages.length - 1);
+    changed(true);
   };
   const deletePage = () =>
     setAsk({
       text: `ลบหน้า ${nb.current + 1} และเส้นทั้งหมดในหน้านี้? ย้อนกลับไม่ได้`,
       ok: "ลบหน้า",
       run: () => {
-        nb.pages.splice(nb.current, 1);
-        goPage(Math.min(nb.current, nb.pages.length - 1), true);
+        finishInk();
+        ink.dropPage(hist.current, nb.pages.splice(nb.current, 1)[0]); // the next page moves up into its place
+        nb.current = Math.min(nb.current, nb.pages.length - 1);
+        changed(true);
       },
     });
   const clearPage = () =>
     setAsk({
-      text: "ล้างเส้นทั้งหมดในหน้านี้? (กด Undo เพื่อเอากลับได้)",
+      text: `ล้างเส้นทั้งหมดในหน้า ${nb.current + 1}? (กด Undo เพื่อเอากลับได้)`,
       ok: "ล้างหน้า",
       run: () => {
         if (!page.strokes.length) return;
-        ink.commit(page, h(), []);
+        ink.commit(page, hist.current, []);
         changed();
       },
     });
@@ -595,19 +669,27 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   useEffect(() => {
     const c = canvas.current!;
     const ro = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      Object.assign(view.current, { w: width, h: height });
+      const { width, height } = entry.contentRect, v = view.current, first = !v.w, s0 = v.fit * v.zoom;
+      const [mx, my] = toCol([v.w / 2, v.h / 2]); // the paper point in the middle stays in the middle (rotation)
+      Object.assign(v, { w: width, h: height });
       for (const k of [c, overlay.current!]) {
         k.width = Math.round(width * DPR);
         k.height = Math.round(height * DPR);
       }
       painted.current.view = ""; // setting a size clears a canvas, even the same size…
       shown.current.live = null; // …so a stroke being written is drawn again whole
-      fitView(); // rotation/resize: refit; strokes stay in paper units
+      if (first) return fitView(); // opening: the saved page at the top
+      v.fit = fitWidth(width); // resize/rotation: refit, keep the zoom; strokes stay in paper units
+      const s = v.fit * v.zoom;
+      v.ox = width / 2 - mx * s;
+      if (v.oy < ink.EDGE) v.oy = height / 2 - my * s; // at the top it stays at the top
+      if (s0 !== s) bump();
+      draw();
     });
     ro.observe(c.parentElement!);
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      stopGlide();
       const [x, y] = local(e);
       if (e.ctrlKey || e.metaKey) return zoomAt(view.current.zoom * Math.exp(-e.deltaY * 0.01), x, y);
       view.current.ox -= e.deltaX;
@@ -615,9 +697,14 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       draw();
     };
     const key = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.target instanceof HTMLInputElement) return;
-      e.preventDefault(); // don't "click" the focused button
-      space.current = e.type === "keydown";
+      if (e.target instanceof HTMLInputElement) return;
+      const v = view.current, k = e.type === "keydown" && e.key;
+      // keyboard paging instead of the old arrows (§5): a screen minus 10%, first / last page
+      if (k === "PageDown" || k === "PageUp") (v.oy += (k === "PageUp" ? 0.9 : -0.9) * v.h), draw();
+      else if (k === "Home" || k === "End") scrollTo(k === "Home" ? 0 : nb.pages.length - 1);
+      else if (e.code !== "Space") return;
+      else space.current = e.type === "keydown";
+      e.preventDefault(); // don't "click" the focused button / scroll the page
     };
     const hide = () => document.visibilityState === "hidden" && hideNow();
     c.addEventListener("wheel", wheel, { passive: false });
@@ -637,6 +724,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       window.removeEventListener("keyup", key);
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", hideNow);
+      stopGlide();
       flush();
       pdfbg.releaseAll(); // free PDF page bitmaps + the pdf.js document
     };
@@ -675,7 +763,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   }, [ask]);
 
   // ---- view ----
-  const hh = h();
+  const hh = hist.current;
   const n = nb.pages.length;
   const sizeTool = pop?.startsWith("size:") ? (pop.slice(5) as Tool) : tool;
   // cls "right": the size chip sits at the strip's right end in portrait, so its popover opens leftwards
@@ -714,8 +802,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
         </div>
 
         <div className="toolbar" role="toolbar" aria-label="เครื่องมือเขียน">
-          <button className="icon-btn" aria-label="ย้อนกลับ (Undo)" disabled={!hh.undo.length} onClick={doUndo}><Icon name="undo" /></button>
-          <button className="icon-btn" aria-label="ทำซ้ำ (Redo)" disabled={!hh.redo.length} onClick={doRedo}><Icon name="redo" /></button>
+          <button className="icon-btn" aria-label="ย้อนกลับ (Undo)" disabled={!hh.undo.length} onClick={() => undoRedo(ink.undo)}><Icon name="undo" /></button>
+          <button className="icon-btn" aria-label="ทำซ้ำ (Redo)" disabled={!hh.redo.length} onClick={() => undoRedo(ink.redo)}><Icon name="redo" /></button>
           <span className="sep" />
           {(["pen", "hl", "eraser"] as Tool[]).map((t) => (
             <span key={t} className="anchor" data-pop>
@@ -750,7 +838,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           <button className="icon-btn" onClick={() => setDrawer(true)} aria-label={`รายการหน้า ${nb.current + 1}/${n}`}><Icon name="pages" /></button>
           {anchor("paper",
             <button className="icon-btn" aria-label="พื้นหลังกระดาษ" onClick={() => setPop(pop === "paper" ? null : "paper")}><Icon name="paper" /></button>,
-            <div className="popover menu right" data-pop role="menu">
+            <div className="popover menu right" data-pop role="menu" aria-label={`พื้นหลังหน้า ${nb.current + 1}`}>
+              <p className="menu-head">พื้นหลังหน้า {nb.current + 1}</p>
               {page.pdf && <p className="menu-note">หน้านี้ใช้พื้นหลัง PDF ต้นฉบับ</p>}
               {(Object.keys(BG_LABEL) as Bg[]).map((b) => (
                 <button key={b} className="menu-item" aria-pressed={!page.pdf && page.bg === b} disabled={!!page.pdf}
@@ -766,7 +855,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
               <button className="menu-item switch" role="switch" aria-checked={fingerDraw} onClick={() => setFingerDraw(!fingerDraw)}>
                 อนุญาตวาดด้วยนิ้ว <span className="track"><span /></span>
               </button>
-              <button className="menu-item danger" onClick={() => { setPop(null); clearPage(); }}>ล้างเส้นทั้งหมดในหน้านี้</button>
+              <button className="menu-item danger" onClick={() => { setPop(null); clearPage(); }}>ล้างเส้นทั้งหมดในหน้า {nb.current + 1}</button>
             </div>,
           )}
         </div>
@@ -777,16 +866,14 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
             onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
-          <canvas ref={overlay} className="live" aria-hidden="true" style={page.pdf && tool === "hl" ? LIVE_HL_ON_PDF : undefined} />
+          <canvas ref={overlay} className="live" aria-hidden="true" />
         </div>
         <div className="dock" role="navigation" aria-label="ควบคุมหน้าและซูม">
           <span className="pencil-tag only-land"><Icon name="pencil" />{fingerDraw ? "นิ้ว + Pencil" : "Pencil"}</span>
           <span className="sep only-land" />
           <button className="icon-btn mono" onClick={fitView} aria-label="รีเซ็ตซูม">{Math.round(view.current.zoom * 100)}%</button>
           <span className="sep" />
-          <button className="icon-btn" aria-label="หน้าก่อนหน้า" disabled={nb.current === 0} onClick={() => goPage(nb.current - 1)}><Icon name="left" /></button>
-          <button className="ghost-btn mono" onClick={() => setDrawer(true)}>{nb.current + 1} / {n}</button>
-          <button className="icon-btn" aria-label="หน้าถัดไป" disabled={nb.current === n - 1} onClick={() => goPage(nb.current + 1)}><Icon name="right" /></button>
+          <button className="ghost-btn mono" aria-label={`หน้า ${nb.current + 1} จาก ${n} — เปิดรายการหน้า`} onClick={() => setDrawer(true)}>{nb.current + 1} / {n}</button>
           <button className="icon-btn accent" aria-label="เพิ่มหน้าใหม่" onClick={addPage}><Icon name="plus" /></button>
         </div>
       </main>

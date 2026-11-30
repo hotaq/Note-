@@ -9,7 +9,8 @@ export type Page = { bg: Bg; strokes: Stroke[]; w?: number; h?: number; pdf?: Pd
 // subjectId null (or a deleted subject) = "ทั่วไป"
 export type Notebook = { v: 1; id: string; title: string; subjectId: string | null; updatedAt: number; current: number; pages: Page[] };
 export type Subject = { id: string; name: string; color: string };
-export type History = { undo: Stroke[][]; redo: Stroke[][] };
+// One history for the whole notebook (continuous scroll): each entry remembers its page
+export type History = { undo: [Page, Stroke[]][]; redo: [Page, Stroke[]][] };
 
 export const PAGE_W = 794;
 export const PAGE_H = 1123;
@@ -118,27 +119,56 @@ export function eraseAlong(strokes: Stroke[], x0: number, y0: number, x1: number
 
 // Undo history keeps snapshots of page.strokes; snapshots share stroke objects so they are cheap.
 export function commit(page: Page, h: History, next: Stroke[]) {
-  h.undo.push(page.strokes);
+  h.undo.push([page, page.strokes]);
   h.redo = [];
   page.strokes = next;
 }
-export function undo(page: Page, h: History) {
-  const prev = h.undo.pop();
-  if (!prev) return false;
-  h.redo.push(page.strokes);
-  page.strokes = prev;
-  return true;
+// the page that changed, or null when there is nothing to undo/redo
+function step(from: [Page, Stroke[]][], to: [Page, Stroke[]][]) {
+  const e = from.pop();
+  if (!e) return null;
+  const [page, strokes] = e;
+  to.push([page, page.strokes]);
+  page.strokes = strokes;
+  return page;
 }
-export function redo(page: Page, h: History) {
-  const next = h.redo.pop();
-  if (!next) return false;
-  h.undo.push(page.strokes);
-  page.strokes = next;
-  return true;
+export const undo = (h: History) => step(h.undo, h.redo);
+export const redo = (h: History) => step(h.redo, h.undo);
+// a deleted page can't be undone, so its entries go too
+export function dropPage(h: History, page: Page) {
+  h.undo = h.undo.filter(([p]) => p !== page);
+  h.redo = h.redo.filter(([p]) => p !== page);
 }
 
-// Validate saved data (storage is outside our control); null = unreadable.
-// Older saves without id/subjectId/updatedAt get defaults so they can be migrated.
+// ---- continuous scroll (docs/design/v2/continuous-scroll-spec.md §1) ----
+// Pages stack in one column COL units wide; page i is scaled by k to the column width (its strokes stay in its own units)
+export const COL = PAGE_W, GAP = 24, EDGE = 16;
+export type Slot = { k: number; top: number; h: number };
+export function layout(pages: Page[]): Slot[] {
+  let top = 0;
+  return pages.map((p) => {
+    const [w, h] = pageSize(p), k = COL / w, slot = { k, top, h: h * k };
+    top += slot.h + GAP;
+    return slot;
+  });
+}
+export const docHeight = (l: Slot[]) => (l.length ? l[l.length - 1].top + l[l.length - 1].h : 0);
+// the page at column height y, or the nearest one when y falls in a gap
+export function pageAt(l: Slot[], y: number) {
+  let best = 0, d = Infinity;
+  l.forEach((s, i) => {
+    const e = Math.max(s.top - y, y - s.top - s.h, 0);
+    if (e < d) (d = e), (best = i);
+  });
+  return best;
+}
+// No scrolling past the first/last page (EDGE px margin); the column is centred while it is narrower than the view
+export function clampView(v: { w: number; h: number; ox: number; oy: number }, s: number, docH: number) {
+  const cw = COL * s;
+  v.ox = cw <= v.w ? (v.w - cw) / 2 : clamp(v.ox, v.w - cw, 0);
+  v.oy = Math.min(EDGE, Math.max(v.oy, v.h - EDGE - docH * s));
+}
+
 export function checkNotebook(nb: any): Notebook | null {
   if (nb?.v !== 1 || !Array.isArray(nb.pages) || !nb.pages.length) return null;
   const side = (v: unknown) => v === undefined || (Number.isFinite(v) && (v as number) >= 200 && (v as number) <= PAGE_H);
