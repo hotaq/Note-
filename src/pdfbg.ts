@@ -92,7 +92,10 @@ export async function readPdf(file: File, signal: AbortSignal, step: (text: stri
 // ---- page images: IndexedDB cache "pdf:<docId>:p:<i>", else rendered from the raw file and cached ----
 export type PageImage = ImageBitmap | "loading" | "error";
 type Want = { ref: PdfPageRef; cbs: Set<() => void>; pin: boolean };
-const MAX_BITMAPS = 5;
+let maxBitmaps = 5;
+// Continuous scroll zoomed out can show more PDF pages than that: keep them all + 1 neighbour, so they don't evict
+// each other in a loop (back to 5 as new pages come in once fewer are on screen)
+export const keepAtLeast = (n: number) => void (maxBitmaps = Math.max(5, n));
 const lru = new Map<string, ImageBitmap>(); // most recently used last
 const queue = new Map<string, Want>(); // newest request is served first (fast page flips skip ahead)
 const failed = new Set<string>();
@@ -145,7 +148,7 @@ async function pump() {
       if (g !== gen) bmp.close();
       else {
         lru.set(k, bmp);
-        for (const [old, b] of lru) if (lru.size > MAX_BITMAPS) b.close(), lru.delete(old);
+        for (const [old, b] of lru) if (lru.size > maxBitmaps) b.close(), lru.delete(old);
       }
     } catch (e) {
       if (g === gen) failed.add(k), console.error("PDF page", k, e); // else: released mid-load ("Transport destroyed"), expected

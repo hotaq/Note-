@@ -739,6 +739,19 @@ try {
   check("AC-PDF-IMP-10 page drawer opens fast, thumbnails lazy (not all 40 rendered)", drawerMs < 1500 && drawerKeys < 30, `(${drawerMs}ms, keys=${drawerKeys})`);
   check("AC-PDF-IMP-03 drawer thumbnails keep the 16:9 shape", await evaluate("[...document.querySelectorAll('.page-list canvas')].every((c) => Math.abs(c.width / c.height - 1123 / 632) < 0.02)"));
   await click("ปิด");
+  // Tester on #46: zoomed out to 50% in portrait, 5+ slides are on screen: every one gets its image (none stuck on "loading")
+  await size(820, 1180);
+  await settled();
+  const mid = await evaluate("(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...mid, deltaX: 0, deltaY: 300, modifiers: 2 }); // Ctrl + wheel: zoom out to 50%
+  await sleep(300);
+  const shownPdf = (await evaluate("document.querySelector('canvas').dataset.drawn")).split(",").length;
+  const allLoaded = await waitFor(`import('/src/pdfbg.ts').then((m) => m.bitmapsInMemory() >= ${shownPdf})`, 30000);
+  await sleep(1000);
+  const b1 = await bitmaps(); await sleep(1000);
+  check("AC-SCR-06 50% zoom: every visible PDF page (5+) has its image, and they don't evict each other",
+    shownPdf >= 5 && allLoaded && b1 >= shownPdf && (await bitmaps()) === b1 && (await evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent")) === "50%", `(pages ${shownPdf}, bitmaps ${b1})`);
+  await size(1180, 820);
   await back();
   check("AC-PDF-IMP-10 back to library frees the page bitmaps", (await bitmaps()) === 0);
   // AC-PDF-IMP-06: deleting the notebook removes every pdf:<docId>:* key
@@ -1271,6 +1284,8 @@ try {
   await size(820, 1180);
   const A4 = () => ({ bg: "grid", strokes: [] });
   await putNb({ v: 1, id: "scroll-3", title: "Scroll 3", subjectId: null, updatedAt: 1000, current: 0, pages: [A4(), A4(), A4()] });
+  const slide = () => ({ bg: "grid", strokes: [], w: 1123, h: 632 });
+  await putNb({ v: 1, id: "scroll-slides", title: "Scroll slides", subjectId: null, updatedAt: 1000, current: 1, pages: [slide(), slide(), slide(), slide(), slide()] });
   // AC-SCR-09: 100 A4 pages × 50 strokes × 100 points, built in the page (a 10 MB notebook)
   await evaluate(`new Promise((res) => { const pg = () => ({ bg: "grid", strokes: Array.from({ length: 50 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5,
       pts: Array.from({ length: 100 }, (_, k) => [40 + k * 7, 40 + i * 21 + 6 * Math.sin(k / 3), 0.5]).flat() })) });
@@ -1305,6 +1320,21 @@ try {
   await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
   let d = await ds();
   check("AC-SCR-03 open: page 1 at the top, at most 2 pages drawn", d.current === 1 && d.drawn === "1", JSON.stringify(d));
+  // Tester on #46: the Pencil held down while the drawer jumps to page 2 left a tail down page 1 (y 200 → 1123)
+  {
+    const g = await geo(), at = ([x, y]) => ({ x: g.left + x * g.fit, y: g.top + y * g.fit }), pb = { button: "left", pointerType: "pen", clickCount: 1 };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at([100, 200]), ...pb, buttons: 1, force: 0.5 });
+    for (let x = 120; x <= 300; x += 20) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at([x, 200]), ...pb, buttons: 1, force: 0.5 });
+    await goTo(2);
+    for (let x = 320; x <= 400; x += 20) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at([x, 200]), ...pb, buttons: 1, force: 0.5 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at([400, 200]), ...pb, buttons: 0, force: 0 });
+    await sleep(1200);
+    const pgs = (await rawNb("Scroll 3")).pages, ys = (pgs[0].strokes[0]?.pts ?? []).filter((_, i) => i % 3 === 1);
+    check("AC-SCR-08 a page jump while the pen is down ends the stroke where it was drawn (no tail)", pgs[0].strokes.length === 1 && pgs[1].strokes.length === 0 && ys.length > 1 && ys.every((y) => Math.abs(y - 200) < 1),
+      `(strokes ${pgs.map((p) => p.strokes.length)}, y ${Math.min(...ys)}..${Math.max(...ys)})`);
+    await click("ย้อนกลับ (Undo)");
+    await key("Home", 36);
+  }
   // AC-SCR-04: at the top, dragging down / sideways moves nothing (a pen dot at paper 300,300 lands there)
   await drag(300, 600, { dx: 200 });
   await penDot(16 + 300 * sc, 16 + 300 * sc);
@@ -1413,6 +1443,10 @@ try {
     [...document.querySelectorAll('.dock button')].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`));
   await shot("continuous-scroll-portrait.png");
   await back();
+  // Tester on #46: short pages (slides): reopening without scrolling must keep the page (it moved 2 → 3 → 4 → 5)
+  const visits = [];
+  for (let i = 0; i < 3; i++) { await openNb("Scroll slides"); await settled(); visits.push((await ds()).current); await back(); }
+  check("AC-SCR-07 slides: reopening without scrolling keeps page 2", visits.join() === "2,2,2", visits.join());
   // AC-SCR-09: 100 pages: only the visible pages are drawn while scrolling through, p95 render ≤ 8 ms
   await openNb("Scroll 100");
   await settled();

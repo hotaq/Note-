@@ -239,6 +239,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const glide = useRef(0); // inertia frame after a one-finger flick
   const trail = useRef<number[][]>([]); // [time, x, y] of the panning finger, for the flick speed
   const pinched = useRef(false); // this touch gesture zoomed: no inertia after it
+  const pinned = useRef<{ i: number; at: string } | null>(null); // the page scrollTo() chose, kept until the view moves
   const saving = useRef<Promise<boolean> | null>(null);
 
   const page = nb.pages[nb.current];
@@ -254,14 +255,17 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const s = v.fit * v.zoom, css = cssReader();
     // the current page = the one under the stage's middle line (§3); scrolling is not an edit: no "saving" flash,
     // it is stored with the next save or when leaving / hiding the app
-    const now = ink.pageAt(L, (v.h / 2 - v.oy) / s);
+    // …except right after scrollTo(i) and until the view moves: with short pages (slides) the middle line can lie on
+    // the next page, and reopening would then move one page further every time (Tester on #46)
+    const at = `${v.oy}:${s}:${v.h}`, pin = pinned.current;
+    if (pin && !pin.at) pin.at = at;
+    if (pin && pin.at !== at) pinned.current = null;
+    const now = pinned.current ? pinned.current.i : ink.pageAt(L, (v.h / 2 - v.oy) / s);
     setCurrent(now);
     const vis = L.flatMap((r, i) => (v.oy + r.top * s < v.h && v.oy + (r.top + r.h) * s > 0 ? [i] : []));
-    // PDF images for at most the 4 visible pages nearest the middle: with a prefetched neighbour they fit the
-    // 5-bitmap cache, so zoomed out to 50% the pages don't evict each other in a loop
-    const near = vis.filter((i) => nb.pages[i].pdf).sort((a, b) => Math.abs(a - now) - Math.abs(b - now)).slice(0, 4);
     const pages = vis.map((i) => nb.pages[i]), strokes = pages.map((p) => p.strokes);
-    const bgs = vis.map((i) => nb.pages[i].pdf && (near.includes(i) ? pdfbg.pageImage(nb.pages[i].pdf!, onImage) : "loading"));
+    pdfbg.keepAtLeast(pages.filter((p) => p.pdf).length + 1); // zoomed out: every visible PDF page keeps its image (Tester on #46)
+    const bgs = pages.map((p) => p.pdf && pdfbg.pageImage(p.pdf, onImage));
     const key = `${c.width}x${c.height}:${s}:${v.ox}:${v.oy}:${pages.map((p) => p.bg)}`;
     const ctx = c.getContext("2d")!, last = painted.current;
     const onPage = (g: CanvasRenderingContext2D, i: number) => {
@@ -369,6 +373,10 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     view.current.zoom = 1;
     scrollTo(nb.current);
   }
+  // the view is about to move under the pen: a stroke ends where it was drawn (else its points jump; Tester on #46)
+  function endInk() {
+    if (cur.current.id !== null) endDraw();
+  }
   // scrolling to a page is not an edit: no "saving" flash, the page is stored with the next save or when leaving
   function setCurrent(i: number) {
     if (i === nb.current) return;
@@ -378,7 +386,9 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   }
   // page i's top edge to 16px (drawer, +, 100%, Home/End, Undo off screen); render() clamps and centres
   function scrollTo(i: number) {
+    endInk();
     const v = view.current;
+    pinned.current = { i, at: "" };
     v.oy = ink.EDGE - ink.layout(nb.pages)[i].top * v.fit * v.zoom;
     setCurrent(i); // now, not a frame later: the toolbar and menus follow at once
     bump();
@@ -621,13 +631,12 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     reveal(nb.pages.indexOf(p));
     changed();
   };
-  const finishInk = () => cur.current.id !== null && endDraw(); // pages are about to change
   const goPage = (i: number) => {
     scrollTo(i);
     setDrawer(false);
   };
   const addPage = () => {
-    finishInk();
+    endInk();
     // after a PDF page: a normal sheet with the last paper chosen (spec §3.3)
     nb.pages.push(ink.newPage(page.pdf ? ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)) : page.bg));
     scrollTo(nb.pages.length - 1);
@@ -638,7 +647,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       text: `ลบหน้า ${nb.current + 1} และเส้นทั้งหมดในหน้านี้? ย้อนกลับไม่ได้`,
       ok: "ลบหน้า",
       run: () => {
-        finishInk();
+        endInk();
         ink.dropPage(hist.current, nb.pages.splice(nb.current, 1)[0]); // the next page moves up into its place
         nb.current = Math.min(nb.current, nb.pages.length - 1);
         changed(true);
@@ -690,6 +699,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
       stopGlide();
+      endInk();
       const [x, y] = local(e);
       if (e.ctrlKey || e.metaKey) return zoomAt(view.current.zoom * Math.exp(-e.deltaY * 0.01), x, y);
       view.current.ox -= e.deltaX;
@@ -700,7 +710,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       if (e.target instanceof HTMLInputElement) return;
       const v = view.current, k = e.type === "keydown" && e.key;
       // keyboard paging instead of the old arrows (§5): a screen minus 10%, first / last page
-      if (k === "PageDown" || k === "PageUp") (v.oy += (k === "PageUp" ? 0.9 : -0.9) * v.h), draw();
+      if (k === "PageDown" || k === "PageUp") endInk(), (v.oy += (k === "PageUp" ? 0.9 : -0.9) * v.h), draw();
       else if (k === "Home" || k === "End") scrollTo(k === "Home" ? 0 : nb.pages.length - 1);
       else if (e.code !== "Space") return;
       else space.current = e.type === "keydown";
