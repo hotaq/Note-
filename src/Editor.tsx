@@ -678,6 +678,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   useEffect(() => {
     const c = canvas.current!;
     const ro = new ResizeObserver(([entry]) => {
+      if (!overlay.current) return; // the editor closed before this callback ran (Tester's QA on #46)
       const { width, height } = entry.contentRect, v = view.current, first = !v.w, s0 = v.fit * v.zoom;
       const [mx, my] = toCol([v.w / 2, v.h / 2]); // the paper point in the middle stays in the middle (rotation)
       Object.assign(v, { w: width, h: height });
