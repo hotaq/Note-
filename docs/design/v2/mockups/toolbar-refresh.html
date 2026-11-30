@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Mockup — แถบเครื่องเขียนแบบใหม่ (toolbar-refresh-spec.md)</title>
+<style>
+  :root { --accent:#3b5bdb; --soft:rgba(59,91,219,.12); --cap:#f3f4f7; --surface:#fff; --line:#e3e6ec; --t1:#181a20; --t2:#6b7180; --t3:#a3a8b4; }
+  .dark { --accent:#748ffc; --soft:rgba(116,143,252,.18); --cap:#1e222e; --surface:#262b38; --line:#2e3442; --t1:#e9ebf0; --t2:#9aa0ad; --t3:#5d6372; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:28px; font:14px/1.45 -apple-system,"SF Pro Text","Noto Sans Thai",sans-serif; color:#181a20; background:#fff; }
+  h1 { font-size:20px; margin:0 0 4px; } .sub { color:#6b7180; margin:0 0 20px; }
+  h2 { font-size:14px; margin:22px 0 8px; color:#454b58; }
+  .stage { padding:18px 20px; border-radius:16px; background:#eeeff3; display:flex; gap:28px; align-items:flex-start; flex-wrap:wrap; }
+  .stage.dark { background:#0c0e13; }
+  .cap { display:inline-flex; align-items:center; gap:2px; padding:4px; border-radius:999px; background:var(--cap); color:var(--t2); position:relative; }
+  .b { width:44px; height:44px; display:grid; place-items:center; border-radius:12px; position:relative; }
+  .b svg { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+  .b.dis { color:var(--t3); }
+  .b.on { background:var(--soft); color:var(--accent); }
+  .b .ul { position:absolute; left:13px; right:13px; bottom:7px; height:3px; border-radius:2px; }
+  .sep { width:1px; height:24px; background:var(--line); margin:0 4px; }
+  .sw { width:26px; height:26px; border-radius:50%; box-shadow:0 0 0 2px var(--cap),0 0 0 3.5px var(--line); }
+  .chev { position:absolute; right:3px; bottom:3px; width:15px; height:15px; border-radius:50%; background:var(--surface); display:grid; place-items:center; box-shadow:0 1px 3px rgba(0,0,0,.18); }
+  .chev svg { width:9px; height:9px; stroke:var(--t1); stroke-width:3; }
+  .pop { position:absolute; top:56px; background:var(--surface); border:1px solid var(--line); border-radius:16px; box-shadow:0 12px 32px rgba(15,23,42,.16); padding:8px; display:flex; gap:2px; z-index:2; }
+  .pop .sw { box-shadow:0 0 0 2px var(--surface),0 0 0 3.5px var(--line); }
+  .pop .on .sw { box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--accent); }
+  .pop.sizes { flex-direction:column; width:150px; }
+  .row { height:44px; display:flex; align-items:center; gap:12px; padding:0 12px; border-radius:10px; color:var(--t1); font-size:12px; }
+  .row i { flex:1; border-radius:9px; background:var(--t1); }
+  .row.on { background:var(--soft); } .row.on i { background:var(--accent); }
+  .row small { color:var(--t2); font-family:ui-monospace,Menlo,monospace; width:24px; text-align:right; }
+  .old { opacity:.95 }
+  .tag { font-size:12px; color:#6b7180; margin-top:6px; }
+  .dark .tag, .stage.dark .tag { color:#9aa0ad; }
+  ul { margin:8px 0 0; padding-left:18px; color:#454b58; font-size:13px; }
+  img.before { height:52px; border-radius:26px; display:block; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <symbol id="undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 010 11H11"/></symbol>
+  <symbol id="redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H9.5a5.5 5.5 0 000 11H13"/></symbol>
+  <symbol id="pen" viewBox="0 0 24 24"><path d="M5 19l1.2-4.6L16.5 4.1a2 2 0 012.9 2.9L9.1 17.3 5 19z M14.5 6l3 3"/></symbol>
+  <symbol id="hl" viewBox="0 0 24 24"><path d="M7 15l-2 4h4l1-1 M7 15l8.5-8.5a2 2 0 012.8 0l.7.7a2 2 0 010 2.8L10.5 18.5 M7 15l3.5 3.5"/></symbol>
+  <symbol id="eraser" viewBox="0 0 24 24"><path d="M8 19h11 M5.4 14.6l8.2-8.2a2 2 0 012.8 0l2.2 2.2a2 2 0 010 2.8L12 18H8.8z M9.5 10.5l5 5"/></symbol>
+  <symbol id="width" viewBox="0 0 24 24"><path d="M5 7h14" stroke-width="1.2"/><path d="M5 12h14" stroke-width="2.2"/><path d="M5 17.5h14" stroke-width="3.6"/></symbol>
+  <symbol id="chev" viewBox="0 0 12 12"><path d="M3 4.5l3 3 3-3" fill="none"/></symbol>
+</defs></svg>
+
+<h1>แถบเครื่องเขียนแบบใหม่ — แนวทาง Goodnotes</h1>
+<p class="sub">ไอคอนเส้นบาง · เครื่องมือที่เลือก = สี่เหลี่ยมมุมมนสีอ่อน + ขีดสีหมึกใต้ไอคอน · ขนาด = ภาพความหนาเส้น · สี = วงเดียว แตะเพื่อเปิดจานสี · ปุ่มยังแตะได้ 44×44px</p>
+
+<h2>ก่อน (ของเดิม)</h2>
+<div class="stage"><img class="before" src="../../../screenshots/bug37-375-after-tap-blue.png" alt="แถบเดิม" style="height:56px;border-radius:12px"></div>
+
+<h2>หลัง — ธีมสว่าง (แนวนอน ≥ 900px, ปากกาเลือกอยู่)</h2>
+<div class="stage">
+  <div>
+    <div class="cap">
+      <span class="b"><svg><use href="#undo"/></svg></span><span class="b dis"><svg><use href="#redo"/></svg></span>
+      <span class="sep"></span>
+      <span class="b on"><svg><use href="#pen"/></svg><span class="ul" style="background:#181a20"></span></span>
+      <span class="b"><svg><use href="#hl"/></svg><span class="ul" style="background:#ffd43b"></span></span>
+      <span class="b"><svg><use href="#eraser"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#width"/></svg></span>
+      <span class="b"><span class="sw" style="background:#181a20"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
+    </div>
+    <div class="tag">ปกติ: 8 ปุ่ม · กว้างราว 370px (เดิม ~540px)</div>
+  </div>
+  <div style="position:relative;padding-bottom:70px">
+    <div class="cap">
+      <span class="b"><svg><use href="#undo"/></svg></span><span class="b dis"><svg><use href="#redo"/></svg></span>
+      <span class="sep"></span>
+      <span class="b on"><svg><use href="#pen"/></svg><span class="ul" style="background:#3b5bdb"></span></span>
+      <span class="b"><svg><use href="#hl"/></svg><span class="ul" style="background:#ffd43b"></span></span>
+      <span class="b"><svg><use href="#eraser"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#width"/></svg></span>
+      <span class="b on"><span class="sw" style="background:#3b5bdb"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
+      <div class="pop" style="right:-20px">
+        <span class="b"><span class="sw" style="background:#181a20"></span></span>
+        <span class="b on"><span class="sw" style="background:#3b5bdb"></span></span>
+        <span class="b"><span class="sw" style="background:#e03131"></span></span>
+        <span class="b"><span class="sw" style="background:#099268"></span></span>
+        <span class="b"><span class="sw" style="background:#7950f2"></span></span>
+      </div>
+    </div>
+    <div class="tag" style="position:absolute;bottom:0">แตะวงสี → จานสีลอยใต้ปุ่ม แตะสี = เลือกแล้วปิดทันที</div>
+  </div>
+  <div style="position:relative;padding-bottom:200px">
+    <div class="cap">
+      <span class="b on"><svg><use href="#pen"/></svg><span class="ul" style="background:#181a20"></span></span>
+      <span class="sep"></span>
+      <span class="b on"><svg><use href="#width"/></svg></span>
+      <span class="b"><span class="sw" style="background:#181a20"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
+      <div class="pop sizes" style="left:30px">
+        <span class="row"><i style="height:1.5px"></i><small>1.5</small></span>
+        <span class="row on"><i style="height:2.5px"></i><small>2.5</small></span>
+        <span class="row"><i style="height:4px"></i><small>4</small></span>
+        <span class="row"><i style="height:6px"></i><small>6</small></span>
+      </div>
+    </div>
+    <div class="tag" style="position:absolute;bottom:0">แตะปุ่มขนาด → เลือกจากภาพเส้น (ตัวเลขเล็กเป็นตัวช่วย)</div>
+  </div>
+</div>
+
+<h2>หลัง — ธีมมืด / ไฮไลต์เลือกอยู่ / ยางลบเลือกอยู่ (ไม่มีปุ่มสี)</h2>
+<div class="stage dark">
+  <div class="dark">
+    <div class="cap">
+      <span class="b"><svg><use href="#undo"/></svg></span><span class="b"><svg><use href="#redo"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#pen"/></svg><span class="ul" style="background:#e9ebf0"></span></span>
+      <span class="b on"><svg><use href="#hl"/></svg><span class="ul" style="background:#ffd43b"></span></span>
+      <span class="b"><svg><use href="#eraser"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#width"/></svg></span>
+      <span class="b"><span class="sw" style="background:#ffd43b"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
+    </div>
+    <div class="tag">ไฮไลต์: วงสีแสดงสีไฮไลต์ที่ใช้อยู่</div>
+  </div>
+  <div class="dark">
+    <div class="cap">
+      <span class="b"><svg><use href="#undo"/></svg></span><span class="b"><svg><use href="#redo"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#pen"/></svg><span class="ul" style="background:#e9ebf0"></span></span>
+      <span class="b"><svg><use href="#hl"/></svg><span class="ul" style="background:#ffd43b"></span></span>
+      <span class="b on"><svg><use href="#eraser"/></svg></span>
+      <span class="sep"></span>
+      <span class="b"><svg><use href="#width"/></svg></span>
+    </div>
+    <div class="tag">ยางลบ: ซ่อนปุ่มสี (ความกว้างแถบลดลง 1 ปุ่ม)</div>
+  </div>
+</div>
+
+<h2>แนวตั้ง 375px — ไม่ต้องเลื่อนแถวสีอีกต่อไป</h2>
+<div class="stage">
+  <div style="width:375px;background:#fff;border-radius:12px;padding:5px 4px">
+    <div class="cap" style="width:100%;justify-content:space-between;gap:0">
+      <span class="b"><svg><use href="#undo"/></svg></span><span class="b dis"><svg><use href="#redo"/></svg></span>
+      <span class="b on"><svg><use href="#pen"/></svg><span class="ul" style="background:#181a20"></span></span>
+      <span class="b"><svg><use href="#hl"/></svg><span class="ul" style="background:#ffd43b"></span></span>
+      <span class="b"><svg><use href="#eraser"/></svg></span>
+      <span class="b"><svg><use href="#width"/></svg></span>
+      <span class="b"><span class="sw" style="background:#181a20"></span><span class="chev"><svg viewBox="0 0 12 12"><use href="#chev"/></svg></span></span>
+    </div>
+  </div>
+  <ul>
+    <li>7 ปุ่ม × 44px = 308px + ขอบ → พอดี 375px โดยไม่มีปุ่มซ้อนหรือโดนตัด (BUG-37 หมดไปเอง)</li>
+    <li>จอแคบตัดเส้นคั่นออก ใช้ระยะห่างแทน</li>
+  </ul>
+</div>
+</body>
+</html>
