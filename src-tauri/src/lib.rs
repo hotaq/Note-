@@ -402,8 +402,8 @@ mod tests {
         assert!(share::Ticket::reserve().is_some());
         // ...and the copy itself stops past the cap (a file that grew after its size was read)
         let mut out = Vec::new();
-        assert!(share::capped(&mut &b"%PDF-ab"[..], &mut out, 6).unwrap_err().starts_with("ไฟล์ใหญ่เกิน"));
-        assert_eq!(out.len(), 7); // stopped at cap + 1, never more
+        assert!(share::capped(&mut &b"%PDF-abcdef"[..], &mut out, 6).unwrap_err().starts_with("ไฟล์ใหญ่เกิน"));
+        assert_eq!(out.len(), 7); // 11 bytes offered: reading stopped at cap + 1, never more
         out.clear();
         assert_eq!(share::capped(&mut &b"%PDF-a"[..], &mut out, 6), Ok(()));
         assert_eq!(out, b"%PDF-a");
