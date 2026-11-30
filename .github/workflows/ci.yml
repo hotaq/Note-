@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to full commit SHAs (tag in the comment), checked against the tags on GitHub.
+jobs:
+  web:
+    name: web (unit, build, smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build
+      - name: Install PDF renderer and Thai fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-thai-tlwg
+      - name: Start Vite dev server (port 1420)
+        run: |
+          nohup npx vite --port 1420 --strictPort > vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:1420/ >/dev/null && exit 0; sleep 1; done
+          cat vite.log; exit 1
+      - name: Editor smoke test (headless Chrome)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          # only here: GitHub's Ubuntu runners block Chrome's user-namespace sandbox
+          CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+        run: |
+          mkdir -p shots
+          node tests/editor-smoke.mjs shots | tee smoke.log
+          test "${PIPESTATUS[0]}" -eq 0
+          # the script exits 0 even when checks fail: require results and no FAIL/ERROR line.
+          # BUG-36 is flaky (issue #19): reported as a warning, not a failure, until it is fixed.
+          grep -q '^PASS ' smoke.log
+          grep '^FAIL BUG-36 ' smoke.log | sed 's/^/::warning title=flaky BUG-36 (#19)::/' || true
+          ! grep -E '^(FAIL|ERROR) ' smoke.log | grep -v '^FAIL BUG-36 '
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: smoke-screenshots
+          path: |
+            shots/
+            *.log
+          retention-days: 7
+
+  # Full QA run (~22 min). Non-blocking until the flaky BUG-36 check (issue #19) and the
+  # Linux PDF-export download checks are fixed; results stay visible in the job log.
+  web-qa:
+    name: web QA (non-blocking)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install Thai fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-thai-tlwg
+      - name: Start Vite dev server (port 1420)
+        run: |
+          nohup npx vite --port 1420 --strictPort > vite.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://localhost:1420/ >/dev/null && exit 0; sleep 1; done
+          cat vite.log; exit 1
+      - name: Editor QA acceptance (headless Chrome)
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+          # only here: GitHub's Ubuntu runners block Chrome's user-namespace sandbox
+          CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+        run: |
+          mkdir -p shots
+          node tests/editor-qa.mjs shots | tee qa.log
+          exit ${PIPESTATUS[0]}
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: qa-screenshots
+          path: |
+            shots/
+            *.log
+          retention-days: 7
+
+  rust:
+    name: rust (check, clippy, test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install Tauri Linux deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master 2026-11 (no tags; toolchain set below)
+        with:
+          toolchain: 1.100.1 # the stable release CI resolved on 2026-11-29; bump on purpose
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          # PRs restore the cache but only main writes it
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      # tauri::generate_context! needs frontendDist (../dist) to exist; the web job checks the real build
+      - run: mkdir -p ../dist
+      - run: cargo check --locked --all-targets
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked

@@ -9,7 +9,12 @@ const OUT = process.argv[2];
 const URL = process.env.APP_URL ?? "http://localhost:1420/";
 const PORT = Number(process.env.CDP_PORT ?? 9333); // another port when someone else runs the suite too
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+// PDF page 1 → PNG: macOS sips, else poppler pdftoppm (Linux CI)
+const pdfToPng = (pdf, png) => process.platform === "darwin"
+  ? spawnSync("sips", ["-s", "format", "png", "-Z", "1400", pdf, "--out", png])
+  : spawnSync("pdftoppm", ["-png", "-singlefile", "-f", "1", "-l", "1", "-scale-to", "1400", pdf, png.replace(/\.png$/, "")]);
+const chrome = spawn(process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
+  ...(process.env.CHROME_ARGS ?? "").split(" ").filter(Boolean),
   "--headless=new", `--remote-debugging-port=${PORT}`, `--user-data-dir=${mkdtempSync(join(tmpdir(), "cdp-"))}`,
   "--no-first-run", "--hide-scrollbars", "about:blank",
 ], { stdio: "ignore" });
@@ -432,8 +437,8 @@ try {
   await sleep(300);
   check("success toast", (await evaluate("document.querySelector('.toast')?.textContent ?? ''")).startsWith("ส่งออก PDF สำเร็จ"));
   writeFileSync(join(dl, "whole.pdf"), whole);
-  // first page → PNG with macOS sips (AC-PDF-02: white paper, dark ink)
-  spawnSync("sips", ["-s", "format", "png", "-Z", "1400", join(dl, "whole.pdf"), "--out", join(OUT, "pdf-page1.png")]);
+  // first page → PNG (AC-PDF-02: white paper, dark ink)
+  pdfToPng(join(dl, "whole.pdf"), join(OUT, "pdf-page1.png"));
   check("PDF page 1 rendered to PNG", existsSync(join(OUT, "pdf-page1.png")));
 
   // current page only, from the library card menu
@@ -775,8 +780,8 @@ try {
   const all = await exported();
   check("AC-PDF-IMP-09 whole notebook: 4 pages in their own shapes", boxes(all) === "841.94x473.8 841.94x473.8 595.28x841.89 595.28x841.89", boxes(all));
   writeFileSync(join(dl, "pdf-import.pdf"), all);
-  spawnSync("sips", ["-s", "format", "png", "-Z", "1400", join(dl, "pdf-import.pdf"), "--out", join(OUT, "pdf-import-export-page1.png")]);
-  check("AC-PDF-IMP-09 exported page 1 rendered (sips)", existsSync(join(OUT, "pdf-import-export-page1.png")));
+  pdfToPng(join(dl, "pdf-import.pdf"), join(OUT, "pdf-import-export-page1.png"));
+  check("AC-PDF-IMP-09 exported page 1 rendered", existsSync(join(OUT, "pdf-import-export-page1.png")));
   await sleep(300);
   await click("ส่งออก PDF");
   await sleep(250);

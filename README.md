@@ -1,5 +1,7 @@
 # Tauri + React + Typescript
 
+[![CI](https://github.com/hotaq/Note-/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hotaq/Note-/actions/workflows/ci.yml)
+
 This template should help get you started developing with Tauri, React and Typescript in Vite.
 
 ## Recommended IDE Setup
