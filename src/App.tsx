@@ -7,6 +7,7 @@ import { A4_PT, jpegPdf, pdfFileName } from "./pdf";
 import * as pdfbg from "./pdfbg";
 import Editor, { cssReader, drawPage, Icon, type Css } from "./Editor";
 import Library, { PickPdf } from "./Library";
+import { toaster } from "./toast";
 import "./App.css";
 
 const THEME_KEY = "cedt-notes:theme";
@@ -264,7 +265,8 @@ export default function App() {
     setThemeState(t);
   };
   const [modal, setModal] = useState<Modal | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToastText] = useState("");
+  const [setToast] = useState(() => toaster(setToastText));
   const creating = useRef(false); // Quick Create in flight: a second tap must not make a duplicate (BUG-29)
   const [imp, setImp] = useState<Imp | null>(null);
   const importing = useRef<AbortController | null>(null);
@@ -281,11 +283,6 @@ export default function App() {
       window.removeEventListener("drop", stop);
     };
   }, []);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 2800);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   openNow.current = openId;
   if (loadError) return <p className="fatal" role="alert">เปิดที่เก็บข้อมูลไม่ได้: {loadError}</p>;

@@ -2,6 +2,7 @@ import { useEffect, useReducer, useRef, useState, type CSSProperties, type Point
 import * as ink from "./ink";
 import * as pdfbg from "./pdfbg";
 import type { Bg, History, Notebook, Page, Stroke, Tool } from "./ink";
+import { toaster } from "./toast";
 import "./App.css";
 
 const DPR = Math.min(window.devicePixelRatio || 1, 2);
@@ -199,7 +200,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   const [drawer, setDrawer] = useState(false);
   const [save, setSave] = useState<{ state: "saved" | "saving" | "error"; why?: string }>({ state: "saved" });
   const [ask, setAsk] = useState<Ask | null>(null);
-  const [toast, setToast] = useState("");
+  const [toast, setToastText] = useState("");
+  const [setToast] = useState(() => toaster(setToastText));
 
   const canvas = useRef<HTMLCanvasElement>(null);
   const swatchRow = useRef<HTMLDivElement>(null);
@@ -558,12 +560,6 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
   useEffect(() => {
     if (ask) dlg.current?.showModal();
   }, [ask]);
-
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 2800);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   // ---- view ----
   const hh = h();

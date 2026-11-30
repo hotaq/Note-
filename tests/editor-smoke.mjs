@@ -436,6 +436,18 @@ try {
   check("whole notebook → 2-page PDF", pageCount(whole) === 2 && whole.subarray(0, 5).toString() === "%PDF-");
   await sleep(300);
   check("success toast", (await evaluate("document.querySelector('.toast')?.textContent ?? ''")).startsWith("ส่งออก PDF สำเร็จ"));
+  // fix/toast-repeat: the same file again 1 s later shows the same text; it must stay its own 2.8 s, not end with the first
+  const toastAt = Date.now();
+  await sleep(1000);
+  await click("ส่งออก PDF");
+  await sleep(250);
+  await clickText("dialog .primary-btn", "ส่งออก PDF");
+  for (let i = 0; i < 50 && (await evaluate("!!document.querySelector('dialog[open]')")); i++) await sleep(100);
+  const again = Date.now();
+  await sleep(Math.max(0, toastAt + 2800 + 400 - Date.now())); // past the first toast's end
+  check("repeated export toast stays its full time", again - toastAt < 2600 && !!(await evaluate("!!document.querySelector('.toast')")), `${again - toastAt} ms apart`);
+  await sleep(Math.max(0, again + 2800 + 400 - Date.now()));
+  check("repeated export toast then hides", !(await evaluate("!!document.querySelector('.toast')")));
   writeFileSync(join(dl, "whole.pdf"), whole);
   // first page → PNG (AC-PDF-02: white paper, dark ink)
   pdfToPng(join(dl, "whole.pdf"), join(OUT, "pdf-page1.png"));
