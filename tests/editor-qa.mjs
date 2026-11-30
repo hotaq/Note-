@@ -1090,15 +1090,18 @@ try {
     check("progress counts up through the pages", nums.length >= 10 && nums.every((v, i) => !i || v > nums[i - 1]) && nums.at(-1) >= 38, `${nums.length} states seen, ${nums[0]}..${nums.at(-1)} of 40`);
     check("all controls disabled while exporting", busy === true);
     const a = await analyze(); check("40-page export complete", a.count === 40 && a.pages.length === 40, `${a.count} pages in ~${ms}ms, ${(a.size / 1e6).toFixed(1)} MB (headless Mac)`);
-    // the toast of the first export must be gone first, so the check below sees the second export's own toast
+    // the repeated-Esc export uses 6 pages with each page held 400 ms, so it is surely still busy while Esc is pressed
+    // and still ends in time even when Chrome's idle-time toBlob is starved after the Esc presses (~6.7 s a page)
+    await openApp({ pages: Array.from({ length: 6 }, (_, i) => BOOK[i % 3]) });
+    await js("window.__tb0 = HTMLCanvasElement.prototype.toBlob; HTMLCanvasElement.prototype.toBlob = function (...a) { setTimeout(() => __tb0.apply(this, a), 400); }");
     for (const t = Date.now(); Date.now() - t < 4000 && (await has(".toast")); ) await sleep(50);
     await js(`window.__toasts = []; new MutationObserver(() => { const t = document.querySelector('.toast')?.textContent; if (t && __toasts.at(-1) !== t) __toasts.push(t); }).observe(document.body, { subtree: true, childList: true, characterData: true })`);
     await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await submit();
     await escape(); const afterOne = await dlgOpen(); await escape(); const afterTwo = await dlgOpen(); await shot("qa-pr3-bug15-esc.png");
     check("BUG-15 Esc is ignored while exporting (pressed twice)", afterOne && afterTwo, `open after 1st=${afterOne}, after 2nd=${afterTwo}`);
     for (let i = 0; i < 4; i++) await escape();
-    // Chrome encodes canvas.toBlob in idle time; after the Esc presses a page can wait ~6.7 s for it (CPU x4 on a
-    // Mac), and ~2 s on every page on a slow CI runner. The export is not stuck, so give it up to 120 s.
+    // Chrome encodes canvas.toBlob in idle time and after the Esc presses a call can wait seconds; with 40 pages a runner
+    // did not finish in 120 s (run 46355924998), hence the 6 held pages above. The export is not stuck: allow up to 120 s.
     const t2 = Date.now(), done = await exported(120000), toasts = await js("__toasts");
     info("export after repeated Esc", `${Date.now() - t2} ms`);
     check("after repeated Esc the export still finishes, closes the dialog and shows the toast", done && toasts.some((t) => t.includes("ส่งออก PDF สำเร็จ")), `finished=${done}, toasts=${JSON.stringify(toasts).slice(0, 120)}`);
@@ -1112,9 +1115,9 @@ try {
     await shot("qa-pr3-error.png");
     await js("HTMLCanvasElement.prototype.toBlob = window.__tb");
     await js(`window.__calls = []; window.__TAURI_INTERNALS__ = { invoke: async (cmd, body, opts) => { __calls.push({ cmd, head: String.fromCharCode(...body.slice(0, 5)), name: opts.headers["x-file-name"] }); if (window.__fail) throw "disk full (test)"; return "/Users/test/Downloads/" + decodeURIComponent(opts.headers["x-file-name"]); } }; window.__fail = true`);
-    await submit(); await sleep(800);
+    await submit(); for (const t = Date.now(); Date.now() - t < 30000 && !(await text("dialog .error")); ) await sleep(50); // rendering (toBlob) can take seconds on a runner
     check("save_pdf rejection is shown", (await text("dialog .error")).includes("disk full (test)"), await text("dialog .error"));
-    await js("window.__fail = false"); await submit(); for (let i = 0; i < 80 && (await dlgOpen()); i++) await sleep(50); // poll: rendering can exceed a fixed wait
+    await js("window.__fail = false"); await submit(); for (let i = 0; i < 600 && (await dlgOpen()); i++) await sleep(50); // poll up to 30 s: rendering can exceed a fixed wait
     const call = (await js("__calls")).at(-1);
     check("retry calls save_pdf with PDF bytes and an encoded name; toast shows the path", !(await dlgOpen()) && call.cmd === "save_pdf" && call.head === "%PDF-" && decodeURIComponent(call.name) === "Math_II_สมุด_QA.pdf" && (await text(".toast")).includes("/Users/test/Downloads/"), await text(".toast"));
     // 80-character cut of the default name falls in the middle of an emoji

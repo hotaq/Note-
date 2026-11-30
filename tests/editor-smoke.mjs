@@ -609,7 +609,8 @@ try {
     return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data].slice(0, 3); })()`);
   const dark = (rgb) => rgb[0] + rgb[1] + rgb[2] < 90;
   const white = (rgb) => rgb.every((v) => v > 235);
-  const bgLoaded = async (w, h) => { const gp = await geoPage(w, h); for (let i = 0; i < 100 && !dark(await px(gp, w * 0.5, h * 0.225)); i++) await sleep(100); return dark(await px(gp, w * 0.5, h * 0.225)); };
+  // the PDF page is rendered by pdf.js and cached with canvas.toBlob, which Chrome runs in idle time: slow on a runner, allow 30 s
+  const bgLoaded = async (w, h) => { const gp = await geoPage(w, h); for (let i = 0; i < 300 && !dark(await px(gp, w * 0.5, h * 0.225)); i++) await sleep(100); return dark(await px(gp, w * 0.5, h * 0.225)); };
   const btnBox = (sel) => evaluate(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || !b.offsetParent) return null; const r = b.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; })()`);
   const actionsOk = async () => {
     const i = await btnBox(".lib-top .import-btn"), c = await btnBox(".lib-top .cta-btn");
