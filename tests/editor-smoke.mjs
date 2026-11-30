@@ -1171,6 +1171,32 @@ try {
   await sleep(1200);
   const [flick, light] = (await rawNb("Perf A4 400")).pages[0].strokes.slice(-2).map((s) => s.pts);
   check("INK-02 flick: movement reported only by pointerup is drawn", synth[2] === 2 && flick.length >= 6, `(points ${flick.length / 3})`);
+  // predicted tail (getPredictedEvents): drawn on the overlay while writing, gone and not saved after pen-up
+  const tail = await evaluate(`(async () => { const c = document.querySelector("canvas"), o = document.querySelector("canvas.live"), r = c.getBoundingClientRect(), d = c.width / r.width;
+    const ev = (t, x, extra = {}) => new PointerEvent(t, { pointerId: 76, pointerType: "pen", isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + 640, pressure: 0.5, buttons: 1, ...extra });
+    const raf = () => new Promise((ok) => requestAnimationFrame(() => ok())), at = (x) => o.getContext("2d").getImageData(Math.round(x * d), Math.round(640 * d), 1, 1).data[3];
+    c.dispatchEvent(ev("pointerdown", 200)); c.dispatchEvent(ev("pointermove", 220, { predictedEvents: [ev("pointermove", 300)] })); await raf();
+    const shown = at(280); c.dispatchEvent(ev("pointerup", 220, { pressure: 0, buttons: 0 })); await raf();
+    return { supported: typeof PointerEvent.prototype.getPredictedEvents === "function", shown, after: at(280), left: r.left }; })()`);
+  await sleep(1200);
+  const tailPts = (await rawNb("Perf A4 400")).pages[0].strokes.at(-1).pts;
+  check("INK-02 predicted tail drawn while writing, not saved", tail.supported && tail.shown > 0 && tail.after === 0 && Math.max(...tailPts.filter((_, i) => i % 3 === 0)) < (260 + tail.left - gf.left) / gf.fit, JSON.stringify(tail));
+  // the overlay built frame by frame (each frame erases the last predicted tail) = the same stroke drawn in one frame
+  const seams = await evaluate(`(async () => { const c = document.querySelector("canvas"), o = document.querySelector("canvas.live"), r = c.getBoundingClientRect();
+    const pts = Array.from({ length: 40 }, (_, i) => [250 + i * 9, 300 + 60 * Math.sin(i / 4), 0.2 + (i % 5) / 8]);
+    const ev = (t, id, [x, y, p], extra = {}) => new PointerEvent(t, { pointerId: id, pointerType: "pen", isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + y, pressure: p, buttons: 1, ...extra });
+    const raf = () => new Promise((ok) => requestAnimationFrame(() => ok())), snap = () => o.getContext("2d").getImageData(0, 0, o.width, o.height).data;
+    c.dispatchEvent(ev("pointerdown", 77, pts[0])); await raf();
+    for (const q of pts.slice(1)) { c.dispatchEvent(ev("pointermove", 77, q, { predictedEvents: [ev("pointermove", 77, [q[0] + 30, q[1] - 25, 0])] })); await raf(); }
+    c.dispatchEvent(ev("pointermove", 77, pts.at(-1))); await raf(); // no prediction: the end stops on the last sample
+    const a = snap(); c.dispatchEvent(ev("pointercancel", 77, pts.at(-1))); await raf();
+    c.dispatchEvent(ev("pointerdown", 78, pts[0])); c.dispatchEvent(ev("pointermove", 78, pts.at(-1), { coalescedEvents: pts.slice(1).map((q) => ev("pointermove", 78, q)) })); await raf();
+    const b = snap(); c.dispatchEvent(ev("pointerup", 78, pts.at(-1), { pressure: 0, buttons: 0 })); await raf();
+    let ink = 0, edge = 0, bad = 0; for (let i = 3; i < a.length; i += 4) { ink += a[i] > 0; edge += Math.abs(a[i] - b[i]) > 16;
+      bad += (a[i] >= 200 && b[i] <= 20) || (b[i] >= 200 && a[i] <= 20); } return { ink, edge, bad }; })()`);
+  // bad = ink on one side only (a gap, or a predicted tail left behind); edge = soft edge pixels, which differ a little
+  // where a segment was redrawn under the clip of an erased tail
+  check("INK-02 live ink built frame by frame (predicted tails erased) = drawn at once", seams.ink > 1000 && seams.bad === 0 && seams.edge < seams.ink * 0.1, JSON.stringify(seams));
   check("INK-02 Pencil pressure 0 mid-stroke keeps the last pressure (no blob)", light.filter((_, i) => i % 3 === 2).every((v) => v === 0.2), JSON.stringify(light));
   await back();
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
