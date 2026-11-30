@@ -171,7 +171,10 @@ export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; wid
   return <canvas ref={ref} width={width * DPR} height={Math.round((width * h * DPR) / w)} className={page.pdf ? "thumb pdf" : "thumb"} />;
 }
 
-const PALM_PX = 80;
+// Contact width (px) above which a touch counts as a palm. Measured on an iPad Pro 11" (M1, iPadOS 26): fingertips
+// report 62.6 / 83.4 / 104.3 / 125.1 px (radius in ~10.4 pt steps), so the old 80 px cut-off dropped most fingers
+// and a pinch never got its second finger (the simulator reports every finger as 40 px)
+const PALM_PX = 150;
 
 type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
 type Ask = { text: string; ok: string; run: () => void };
@@ -382,8 +385,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     const t = e.pointerType;
     if (t === "touch") {
       if (cur.current.type === "pen") return; // palm rejection: ignore touches while the Pencil writes
-      // palm-sized contact. iOS WebKit reports a normal fingertip as ~40×40 (seen in the iPad simulator), so the
-      // spec's 30px cut-off ignored every finger (no pan / pinch / finger drawing); palms are far larger
+      // palm-sized contact (see PALM_PX)
       if (e.width > PALM_PX || e.height > PALM_PX) return;
       capture(e.pointerId);
       touches.current.set(e.pointerId, (([x, y]) => ({ x, y }))(local(e)));
