@@ -80,6 +80,13 @@ try {
   const renameTo = async (from, to) => { await click(`แก้ไขชื่อสมุด ${from}`); await sleep(150); await typeInto("dialog input", to); await clickText("dialog .primary-btn", "บันทึก"); };
   const saveBtnDisabled = () => evaluate("document.querySelector('dialog .primary-btn').disabled");
   const click = (label) => evaluate(`document.querySelector('[aria-label="${label}"]').click()`);
+  // continuous scroll: page n's top edge to 16px through the page drawer (the old ‹ › arrows are gone)
+  const goTo = async (n) => {
+    await evaluate(`document.querySelector('.tb-right [aria-label^="รายการหน้า"]').click()`);
+    await sleep(100);
+    await click(`ไปหน้า ${n}`);
+    await sleep(150);
+  };
   // paper → screen mapping (mirrors fitView in App.tsx)
   const geo = () => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect();
     const land = r.width >= 900, top = 16;
@@ -279,10 +286,10 @@ try {
   await reload();
   await openNb("Week 05");
   check("flush on back keeps page-2 stroke", (await strokes()) === 1);
-  await click("หน้าก่อนหน้า");
+  await goTo(1);
   check("page 1 intact", (await strokes()) === drawn);
   // drawer + confirm dialog: delete page 2, then delete button disabled at 1 page
-  await click("หน้าถัดไป");
+  await goTo(2);
   await click("รายการหน้า 2/2");
   await click("ลบหน้า 2");
   await sleep(150);
@@ -294,7 +301,7 @@ try {
   await click("ปิด");
   // restore page 2 for the portrait shot
   await click("เพิ่มหน้าใหม่");
-  await click("หน้าก่อนหน้า");
+  await goTo(1);
 
   // Rename from the editor title
   await click("แก้ไขชื่อสมุด Week 05: Double Integrals");
@@ -406,7 +413,7 @@ try {
   check("AC-THM-02 Obsidian dark tokens", (await tok(["--bg-app", "--paper-bg", "--color-accent"])) === "#0f1116|#171a21|#748ffc", await tok(["--bg-app", "--paper-bg", "--color-accent"]));
   await click("สลับเป็นธีมสว่าง");
   await openNb("Week 05");
-  await click("หน้าก่อนหน้า").catch(() => {});
+  await goTo(1).catch(() => {});
   await shot("editor-portrait.png");
   check("AC-EDT-07 portrait: slim bar + tool strip on top", await evaluate(`(() => { const l = document.querySelector(".tb-left").getBoundingClientRect(), t = document.querySelector(".toolbar").getBoundingClientRect();
     return t.top >= l.bottom - 1 && t.bottom < window.innerHeight / 3; })()`));
@@ -520,7 +527,8 @@ try {
   await clickText("dialog .primary-btn", "ส่งออก PDF");
   // wait for the success message, not the file: headless Chrome sometimes blocks a 3rd automatic download
   // from the same page (downloads themselves are already checked above)
-  for (let i = 0; i < 50 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")).includes("สำเร็จ"); i++) await sleep(200);
+  // a runner can take > 10 s for an export (8 s seen in the toast check above; #46 CI failed twice at 10 s): allow 30 s
+  for (let i = 0; i < 150 && !(await evaluate("document.querySelector('dialog .done')?.textContent ?? ''")).includes("สำเร็จ"); i++) await sleep(200);
   check("share button shown after export", await shareBtn());
   await shot("pdf-share-button.png");
   await clickText("dialog button", "แชร์");
@@ -632,10 +640,9 @@ try {
   const subjectId = (name) => evaluate(`new Promise((res) => { const r = indexedDB.open("cedt-notes");
     r.onsuccess = () => { const q = r.result.transaction("kv").objectStore("kv").get("subjects"); q.onsuccess = () => { r.result.close(); res(q.result.find((s) => s.name === ${JSON.stringify(name)})?.id); }; }; })`);
   const bitmaps = () => evaluate("import('/src/pdfbg.ts').then((m) => m.bitmapsInMemory())");
-  // paper → screen for a page of w×h (mirrors fitView in Editor.tsx)
-  const geoPage = (w, h) => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(), land = r.width >= 900, wide = ${w} > ${h};
-    const fit = wide ? Math.min((r.width - (land ? 48 : 32)) / ${w}, (r.height - 32) / ${h}) : (land ? Math.min(860, r.width - 48) : r.width - 32) / ${w};
-    return { left: r.left + (r.width - ${w} * fit) / 2, top: r.top + (wide ? (r.height - ${h} * fit) / 2 : 16), fit, w: ${w} * fit, h: ${h} * fit, stage: [r.left, r.top, r.right, r.bottom] }; })()`);
+  // paper → screen for a w×h page whose top edge is at 16px (opened, or goTo): every page fits the column width (continuous scroll)
+  const geoPage = (w, h) => evaluate(`(() => { const r = document.querySelector('canvas').getBoundingClientRect(), cw = r.width >= 900 ? Math.min(860, r.width - 48) : r.width - 32, fit = cw / ${w};
+    return { left: r.left + (r.width - cw) / 2, top: r.top + 16, fit, w: cw, h: ${h} * fit, stage: [r.left, r.top, r.right, r.bottom] }; })()`);
   const px = (gp, x, y) => evaluate(`(() => { const c = document.querySelector('canvas'), r = c.getBoundingClientRect(), d = c.width / r.width;
     return [...c.getContext('2d').getImageData(Math.round((${gp.left + x * gp.fit} - r.left) * d), Math.round((${gp.top + y * gp.fit} - r.top) * d), 1, 1).data]; })()`); // [r, g, b, a]
   // waits until the canvas box is the same for 3 frames in a row (max 2 s): the editor refits the page in a
@@ -721,7 +728,7 @@ try {
   const manyDoc = (await rawNb("Chapter 40 pages")).pages[0].pdf.docId;
   const docKeys = async () => (await pdfKeys()).filter((k) => k.startsWith(`pdf:${manyDoc}:`));
   check("AC-PDF-IMP-10 import stores raw + cover only", JSON.stringify((await docKeys()).sort()) === JSON.stringify([`pdf:${manyDoc}:p:0`, `pdf:${manyDoc}:raw`]), JSON.stringify(await docKeys()));
-  for (let i = 0; i < 8; i++) { await click("หน้าถัดไป"); await sleep(250); await bgLoaded(1123, 632); }
+  for (let i = 2; i <= 9; i++) { await goTo(i); await sleep(250); await bgLoaded(1123, 632); }
   const lazyKeys = (await docKeys()).length, inMem = await bitmaps();
   check("AC-PDF-IMP-10 after 8 page flips: pages cached lazily, 1–5 bitmaps in memory", lazyKeys >= 9 && lazyKeys <= 12 && inMem >= 1 && inMem <= 5, `(keys=${lazyKeys}, bitmaps=${inMem})`);
   const t0 = Date.now();
@@ -733,6 +740,19 @@ try {
   check("AC-PDF-IMP-10 page drawer opens fast, thumbnails lazy (not all 40 rendered)", drawerMs < 1500 && drawerKeys < 30, `(${drawerMs}ms, keys=${drawerKeys})`);
   check("AC-PDF-IMP-03 drawer thumbnails keep the 16:9 shape", await evaluate("[...document.querySelectorAll('.page-list canvas')].every((c) => Math.abs(c.width / c.height - 1123 / 632) < 0.02)"));
   await click("ปิด");
+  // Tester on #46: zoomed out to 50% in portrait, 5+ slides are on screen: every one gets its image (none stuck on "loading")
+  await size(820, 1180);
+  await settled();
+  const mid = await evaluate("(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...mid, deltaX: 0, deltaY: 300, modifiers: 2 }); // Ctrl + wheel: zoom out to 50%
+  await sleep(300);
+  const shownPdf = (await evaluate("document.querySelector('canvas').dataset.drawn")).split(",").length;
+  const allLoaded = await waitFor(`import('/src/pdfbg.ts').then((m) => m.bitmapsInMemory() >= ${shownPdf})`, 30000);
+  await sleep(1000);
+  const b1 = await bitmaps(); await sleep(1000);
+  check("AC-SCR-06 50% zoom: every visible PDF page (5+) has its image, and they don't evict each other",
+    shownPdf >= 5 && allLoaded && b1 >= shownPdf && (await bitmaps()) === b1 && (await evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent")) === "50%", `(pages ${shownPdf}, bitmaps ${b1})`);
+  await size(1180, 820);
   await back();
   check("AC-PDF-IMP-10 back to library frees the page bitmaps", (await bitmaps()) === 0);
   // AC-PDF-IMP-06: deleting the notebook removes every pdf:<docId>:* key
@@ -747,7 +767,7 @@ try {
   await pick("slides");
   check("AC-PDF-IMP-03 slides import", await imported("Lecture Slides 16x9"));
   let gp = await geoPage(1123, 632);
-  check("AC-PDF-IMP-03 16:9 page fits whole at 100%, above the bottom capsule", await evaluate(`(() => { const d = document.querySelector(".dock").getBoundingClientRect(), z = document.querySelector('[aria-label="รีเซ็ตซูม"]').textContent;
+  check("AC-PDF-IMP-03 / AC-SCR-02 16:9 page fits the column width at 100%, above the bottom capsule", await evaluate(`(() => { const d = document.querySelector(".dock").getBoundingClientRect(), z = document.querySelector('[aria-label="รีเซ็ตซูม"]').textContent;
     return z === "100%" && ${gp.left} >= ${gp.stage[0]} && ${gp.left + gp.w} <= ${gp.stage[2]} + 0.5 && ${gp.top} >= ${gp.stage[1]} && ${gp.top + gp.h} <= d.top; })()`));
   check("AC-PDF-IMP-03 PDF page image drawn", await bgLoaded(1123, 632));
   const st = await settled(); gp = await geoPage(1123, 632); // measure right before drawing (issue #36: once off by 24 page units)
@@ -771,7 +791,7 @@ try {
   await click("ปากกา");
   check("AC-PDF-IMP-04 eraser removes ink only, PDF still there", (await strokes()) === 2 && dark(await px(gp, 561, 142)) && (await bgLoaded(1123, 632)));
   await click("เมนูเพิ่มเติม");
-  await clickText(".popover .menu-item", "ล้างเส้นทั้งหมดในหน้านี้");
+  await clickText(".popover .menu-item", "ล้างเส้นทั้งหมดในหน้า");
   await clickText("dialog .destructive-btn", "ล้างหน้า");
   check("AC-PDF-IMP-04 clear page: strokes 0, PDF still drawn", (await strokes()) === 0 && dark(await px(gp, 900, 150)));
   await click("ย้อนกลับ (Undo)");
@@ -806,8 +826,8 @@ try {
   await clickText(".popover .menu-item", "ธีมสว่าง");
   await click("เมนูเพิ่มเติม");
   // AC-PDF-IMP-03: page 3 is A4 portrait → refit to width; + adds a normal page with the last paper
-  await click("หน้าถัดไป"); await click("หน้าถัดไป");
-  check("AC-PDF-IMP-03 A4 page after slides: fit width again", await bgLoaded(794, 1123));
+  await goTo(3);
+  check("AC-PDF-IMP-03 A4 page after slides: same column width", await bgLoaded(794, 1123));
   gp = await geoPage(794, 1123);
   for (const y of [420, 470]) await pen(cursive(110, y, 520), gp);
   await click("เพิ่มหน้าใหม่");
@@ -817,17 +837,18 @@ try {
   await sleep(1200);
   const added = (await rawNb("Lecture Slides 16x9")).pages[3];
   check("AC-PDF-IMP-04 added page: no PDF, last paper (ruled), A4", !!added && !added.pdf && added.bg === "ruled" && added.w === undefined, JSON.stringify(added));
-  await click("หน้าก่อนหน้า");
   await size(820, 1180);
+  await goTo(3);
   await bgLoaded(794, 1123);
   await sleep(300);
   await shot("pdf-import-editor-portrait.png");
-  await click("หน้าก่อนหน้า");
+  await goTo(2);
   gp = await geoPage(1123, 632);
-  check("AC-PDF-IMP-03 portrait screen: slide fits whole", gp.left >= gp.stage[0] && gp.left + gp.w <= gp.stage[2] + 0.5 && (await bgLoaded(1123, 632)));
+  check("AC-PDF-IMP-03 portrait screen: slide fits the column", gp.left >= gp.stage[0] && gp.left + gp.w <= gp.stage[2] + 0.5 && (await bgLoaded(1123, 632)));
   await pen(cursive(150, 300, 500), gp);
   await shot("pdf-import-editor-portrait-slide.png");
   await size(1180, 820);
+  await goTo(2); // in portrait the stage's middle line was already on page 3 (the current page, AC-SCR-07)
   // AC-PDF-IMP-06: reload → notebook, PDF backgrounds and ink come back (page 2)
   await sleep(1300);
   await reload();
@@ -1258,6 +1279,208 @@ try {
   check("INK-04 canvas touches are cancelled: no synthetic click from a tap, pen still draws",
     tapClicks && tapClickCount === 0 && cancelled && (await strokes()) === beforeTap + 1, `(clicks from 3 taps ${tapClickCount}, touchstart cancelled ${cancelled})`);
   await back();
+
+  // ---- continuous scroll (AC-SCR-01..14, docs/design/v2/continuous-scroll-spec.md) at 820×1180 ----
+  { // own block: helper names stay local
+  await size(820, 1180);
+  const A4 = () => ({ bg: "grid", strokes: [] });
+  await putNb({ v: 1, id: "scroll-3", title: "Scroll 3", subjectId: null, updatedAt: 1000, current: 0, pages: [A4(), A4(), A4()] });
+  const slide = () => ({ bg: "grid", strokes: [], w: 1123, h: 632 });
+  await putNb({ v: 1, id: "scroll-slides", title: "Scroll slides", subjectId: null, updatedAt: 1000, current: 1, pages: [slide(), slide(), slide(), slide(), slide()] });
+  // AC-SCR-09: 100 A4 pages × 50 strokes × 100 points, built in the page (a 10 MB notebook)
+  await evaluate(`new Promise((res) => { const pg = () => ({ bg: "grid", strokes: Array.from({ length: 50 }, (_, i) => ({ tool: "pen", color: "primary", size: 2.5,
+      pts: Array.from({ length: 100 }, (_, k) => [40 + k * 7, 40 + i * 21 + 6 * Math.sin(k / 3), 0.5]).flat() })) });
+    const nb = { v: 1, id: "scroll-100", title: "Scroll 100", subjectId: null, updatedAt: 1000, current: 0, pages: Array.from({ length: 100 }, pg) };
+    const r = indexedDB.open("cedt-notes"); r.onsuccess = () => { const tx = r.result.transaction("kv", "readwrite"); tx.objectStore("kv").put(nb, "nb:scroll-100");
+      tx.oncomplete = () => { r.result.close(); res(true); }; }; })`);
+  await reload();
+  await openNb("Scroll 3");
+  await settled();
+  const ds = () => evaluate("(({ current, drawn, renderMs, strokes }) => ({ current: +current, drawn, renderMs: +renderMs, strokes: +strokes }))(document.querySelector('canvas').dataset)");
+  const stage = await evaluate("(() => { const r = document.querySelector('canvas').getBoundingClientRect(); return { x: r.left + r.width / 2, top: r.top, h: r.height, w: r.width }; })()");
+  const sc = (820 - 32) / 794; // fit width in portrait
+  // one finger; hold = rest before lifting so there is no inertia (the flick speed is measured over the last 80 ms)
+  const drag = async (y0, y1, { dx = 0, steps = 10, ms = 16, hold = 120 } = {}) => {
+    const tp = (i) => [{ x: stage.x + (dx * i) / steps, y: stage.top + y0 + ((y1 - y0) * i) / steps, radiusX: 20, radiusY: 20, id: 1 }];
+    await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: tp(0) });
+    for (let i = 1; i <= steps; i++) { await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: tp(i) }); if (ms) await sleep(ms); }
+    if (hold) await sleep(hold);
+    await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await sleep(60);
+  };
+  const key = async (k, code) => { for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code }); await sleep(80); };
+  const penDot = async (sx, sy) => { // a pen tap at stage coordinates
+    const base = { button: "left", pointerType: "pen", clickCount: 1, x: stage.x - stage.w / 2 + sx, y: stage.top + sy };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...base, buttons: 1, force: 0.5 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...base, buttons: 0, force: 0 });
+  };
+  // a column of canvas pixels at the stage's centre: alpha per CSS px (paper is opaque, the backdrop between pages is not)
+  const column = () => evaluate(`(() => { const c = document.querySelector('canvas'), d = c.width / c.getBoundingClientRect().width, x = Math.round(c.width / 2);
+    const a = c.getContext('2d').getImageData(x, 0, 1, c.height).data; return Array.from({ length: Math.floor(c.height / d) }, (_, y) => a[Math.round(y * d) * 4 + 3]); })()`);
+  const zoomTxt2 = () => evaluate("document.querySelector('[aria-label=\"รีเซ็ตซูม\"]').textContent");
+  await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  let d = await ds();
+  check("AC-SCR-03 open: page 1 at the top, at most 2 pages drawn", d.current === 1 && d.drawn === "1", JSON.stringify(d));
+  // Tester on #46: the Pencil held down while the drawer jumps to page 2 left a tail down page 1 (y 200 → 1123)
+  {
+    const g = await geo(), at = ([x, y]) => ({ x: g.left + x * g.fit, y: g.top + y * g.fit }), pb = { button: "left", pointerType: "pen", clickCount: 1 };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at([100, 200]), ...pb, buttons: 1, force: 0.5 });
+    for (let x = 120; x <= 300; x += 20) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at([x, 200]), ...pb, buttons: 1, force: 0.5 });
+    await goTo(2);
+    for (let x = 320; x <= 400; x += 20) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at([x, 200]), ...pb, buttons: 1, force: 0.5 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at([400, 200]), ...pb, buttons: 0, force: 0 });
+    await sleep(1200);
+    const pgs = (await rawNb("Scroll 3")).pages, ys = (pgs[0].strokes[0]?.pts ?? []).filter((_, i) => i % 3 === 1);
+    check("AC-SCR-08 a page jump while the pen is down ends the stroke where it was drawn (no tail)", pgs[0].strokes.length === 1 && pgs[1].strokes.length === 0 && ys.length > 1 && ys.every((y) => Math.abs(y - 200) < 1),
+      `(strokes ${pgs.map((p) => p.strokes.length)}, y ${Math.min(...ys)}..${Math.max(...ys)})`);
+    await click("ย้อนกลับ (Undo)");
+    await key("Home", 36);
+  }
+  // AC-SCR-04: at the top, dragging down / sideways moves nothing (a pen dot at paper 300,300 lands there)
+  await drag(300, 600, { dx: 200 });
+  await penDot(16 + 300 * sc, 16 + 300 * sc);
+  await sleep(1200);
+  let raw = (await rawNb("Scroll 3")).pages[0].strokes.at(-1)?.pts ?? [];
+  check("AC-SCR-04 top edge + no sideways scroll at 100%: the paper did not move", Math.abs(raw[0] - 300) <= 1 && Math.abs(raw[1] - 300) <= 1, JSON.stringify(raw.slice(0, 2)));
+  await click("ย้อนกลับ (Undo)");
+  // AC-SCR-01/07: one finger scrolls 1 → 2 → 3 continuously, the gap is 24 × s, no ink, not an edit
+  const seen = [];
+  await drag(800, 300);
+  const col = await column(), first = col.findIndex((a, y) => y > 20 && a < 250), gap = col.slice(first).findIndex((a) => a >= 250);
+  check("AC-SCR-01 gap between pages = 24 × s px (±1)", first > 0 && Math.abs(gap - 24 * sc) <= 1, `(${gap}px at ${first}, want ${(24 * sc).toFixed(1)})`);
+  seen.push((await ds()).current);
+  for (let i = 0; i < 5; i++) { await drag(800, 300); seen.push((await ds()).current); }
+  d = await ds();
+  check("AC-SCR-01 one finger scrolls through pages 1 → 2 → 3, no stroke", seen.includes(2) && d.current === 3 && d.strokes === 0, JSON.stringify(seen));
+  check("AC-SCR-07 the current page changes without 'saving'", !(await evaluate("document.querySelector('.save-pill.saving')")) && (await evaluate("document.querySelector('.dock .ghost-btn').textContent")) === "3 / 3");
+  // AC-SCR-04 bottom: the last page's bottom edge stops 16px above the stage bottom
+  await drag(800, 300);
+  await penDot(16 + 300 * sc, stage.h - 16 - 100 * sc);
+  await sleep(1200);
+  raw = (await rawNb("Scroll 3")).pages[2].strokes.at(-1)?.pts ?? [];
+  check("AC-SCR-04 bottom edge: last page ends 16px above the stage bottom", Math.abs(raw[1] - 1023) <= 1.5, JSON.stringify(raw.slice(0, 2)));
+  await click("ย้อนกลับ (Undo)");
+  await sleep(1200);
+  const u0 = (await rawNb("Scroll 3")).updatedAt;
+  for (let i = 0; i < 4 && (await ds()).current !== 2; i++) await drag(300, 700); // back up to page 2: navigation only
+  const was = (await ds()).current;
+  await back();
+  await openNb("Scroll 3");
+  await settled();
+  check("AC-SCR-07 reopening keeps the page; scrolling did not change updatedAt", was === 2 && (await ds()).current === 2 && (await rawNb("Scroll 3")).updatedAt === u0, `(page ${was} → ${(await ds()).current}, updatedAt ${u0} → ${(await rawNb("Scroll 3")).updatedAt})`);
+  // AC-SCR-14 keys: Home / End / PageUp / PageDown
+  await key("Home", 36);
+  const h1 = (await ds()).current;
+  await key("PageDown", 34);
+  const h2 = (await ds()).current;
+  await key("End", 35);
+  const h3 = (await ds()).current;
+  await key("PageUp", 33);
+  check("AC-SCR-14 Home / PageDown / End / PageUp scroll", h1 === 1 && h2 === 2 && h3 === 3 && (await ds()).current === 2, JSON.stringify([h1, h2, h3, (await ds()).current]));
+  // AC-SCR-05: a flick keeps scrolling after the finger lifts and stops by itself within 2 s
+  await key("Home", 36);
+  await drag(700, 300, { steps: 8, ms: 8, hold: 0 });
+  const lifted = (await ds()).current;
+  await sleep(2000);
+  const c1 = JSON.stringify(await column()); await sleep(300);
+  check("AC-SCR-05 inertia: the page moves on after the flick and stops within 2 s", lifted === 1 && (await ds()).current === 2 && c1 === JSON.stringify(await column()), `(lifted on ${lifted}, now ${(await ds()).current})`);
+  // the Pencil stops the inertia at once and writes where it touched
+  await key("Home", 36);
+  await drag(700, 300, { steps: 8, ms: 8, hold: 0 });
+  await penDot(400, 400);
+  const c2 = JSON.stringify(await column()); await sleep(400);
+  check("AC-SCR-05 the Pencil stops the inertia", c2 === JSON.stringify(await column()) && (await ds()).current === 1);
+  await click("ย้อนกลับ (Undo)");
+  // AC-SCR-06: zoom applies to the whole notebook; 100% keeps the current page
+  await key("Home", 36);
+  const two = (dd) => [{ x: stage.x - dd, y: stage.top + 400, radiusX: 20, radiusY: 20, id: 1 }, { x: stage.x + dd, y: stage.top + 400, radiusX: 20, radiusY: 20, id: 2 }];
+  await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: two(60) });
+  for (let dd = 65; dd <= 120; dd += 5) await send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: two(dd) });
+  await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await sleep(100);
+  const z1 = await zoomTxt2();
+  await key("End", 35);
+  const z2 = await zoomTxt2(), atEnd = (await ds()).current;
+  await click("รีเซ็ตซูม");
+  await sleep(100);
+  check("AC-SCR-06 200% stays on page 3; 100% keeps page 3", z1 === "200%" && z2 === "200%" && atEnd === 3 && (await zoomTxt2()) === "100%" && (await ds()).current === 3, JSON.stringify([z1, z2, atEnd, await zoomTxt2(), (await ds()).current]));
+  // AC-SCR-08: page 1's end and page 2's start on screen: the pen writes on the page it touches; the gap writes nothing
+  await key("Home", 36);
+  await drag(800, 200); // page 1 now ends at 16 + 1123·s − 600
+  const edge = 16 + 1123 * sc - 600;
+  await penDot(300, edge + 40); // page 2
+  await penDot(300, edge - 40); // page 1
+  await penDot(300, edge + 12 * sc); // the gap
+  await sleep(1200);
+  await shot("continuous-scroll-two-pages.png");
+  raw = (await rawNb("Scroll 3")).pages;
+  check("AC-SCR-08 pen ink lands on the page it touches; none in the gap", raw[0].strokes.length === 1 && raw[1].strokes.length === 1 && raw[2].strokes.length === 0, raw.map((p) => p.strokes.length).join());
+  // AC-SCR-11: one history: from page 3, Undo goes back to page 1's stroke and scrolls there
+  await key("End", 35);
+  await click("ย้อนกลับ (Undo)");
+  await sleep(200);
+  const u = (await ds()).current;
+  await sleep(1200);
+  raw = (await rawNb("Scroll 3")).pages;
+  check("AC-SCR-11 Undo off screen: scrolls to page 1 and removes its stroke", u === 1 && raw[0].strokes.length === 0 && raw[1].strokes.length === 1, `(page ${u}, ${raw.map((p) => p.strokes.length)})`);
+  await click("ทำซ้ำ (Redo)");
+  check("AC-SCR-11 Redo brings it back", (await strokes()) === 1);
+  // AC-SCR-12: drawer → page 3 closes the drawer; + adds a page and scrolls to it
+  await goTo(3);
+  check("AC-SCR-12 drawer: page 3 at the top, drawer closed", (await ds()).current === 3 && !(await evaluate("document.querySelector('.drawer')")) && (await evaluate("document.querySelector('.dock .ghost-btn').textContent")) === "3 / 3");
+  await click("เพิ่มหน้าใหม่");
+  await sleep(150);
+  check("AC-SCR-12 + adds page 4 and scrolls to it", (await ds()).current === 4 && (await evaluate("document.querySelector('.dock .ghost-btn').textContent")) === "4 / 4");
+  // AC-SCR-13: texts name the page
+  await click("เมนูเพิ่มเติม");
+  const clearTxt = await evaluate("[...document.querySelectorAll('.popover .menu-item')].at(-1).textContent");
+  await click("เมนูเพิ่มเติม");
+  await click("พื้นหลังกระดาษ");
+  const paperTxt = await evaluate("document.querySelector('.tb-right .popover .menu-head')?.textContent");
+  await click("พื้นหลังกระดาษ");
+  check("AC-SCR-13 menus name the current page", clearTxt === "ล้างเส้นทั้งหมดในหน้า 4" && paperTxt === "พื้นหลังหน้า 4", `(${clearTxt} | ${paperTxt})`);
+  // AC-SCR-14: no ‹ › in the capsule; the rest ≥ 44×44
+  check("AC-SCR-14 capsule: no page arrows, buttons ≥ 44px", await evaluate(`!document.querySelector('[aria-label="หน้าก่อนหน้า"], [aria-label="หน้าถัดไป"]') &&
+    [...document.querySelectorAll('.dock button')].every((b) => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })`));
+  await shot("continuous-scroll-portrait.png");
+  await back();
+  // Tester on #46: short pages (slides): reopening without scrolling must keep the page (it moved 2 → 3 → 4 → 5)
+  const visits = [];
+  for (let i = 0; i < 3; i++) { await openNb("Scroll slides"); await settled(); visits.push((await ds()).current); await back(); }
+  check("AC-SCR-07 slides: reopening without scrolling keeps page 2", visits.join() === "2,2,2", visits.join());
+  // Tester on #46: deleting the last page right after jumping to it left the app blank (the jump still pointed at it)
+  await openNb("Scroll slides");
+  await settled();
+  await goTo(5);
+  await evaluate(`document.querySelector('.tb-right [aria-label^="รายการหน้า"]').click()`); await sleep(100);
+  await click("ลบหน้า 5"); await sleep(150);
+  await evaluate("document.querySelector('dialog .destructive-btn').click()"); await sleep(300);
+  await click("ปิด").catch(() => {});
+  check("AC-SCR-12 delete the last page after jumping to it: editor still there, on page 4 / 4",
+    (await evaluate("!!document.querySelector('.stage canvas')")) && (await ds()).current === 4 && (await evaluate("document.querySelector('.dock .ghost-btn')?.textContent")) === "4 / 4",
+    JSON.stringify(await evaluate("({ canvas: !!document.querySelector('.stage canvas'), dock: document.querySelector('.dock .ghost-btn')?.textContent })")));
+  await back();
+  // AC-SCR-09: 100 pages: only the visible pages are drawn while scrolling through, p95 render ≤ 8 ms
+  await openNb("Scroll 100");
+  await settled();
+  d = await ds();
+  const opened = d.drawn.split(",").length;
+  const ms = [], bad = [];
+  for (let i = 0; i < 160 && (await ds()).current < 100; i++) {
+    await drag(900, 100, { steps: 4, ms: 0 });
+    const x = await ds(), pages = x.drawn.split(",").map(Number);
+    ms.push(x.renderMs);
+    if (pages.length > 2 || !pages.includes(x.current)) bad.push(x);
+  }
+  ms.sort((a, b) => a - b);
+  const p95 = ms[Math.floor(ms.length * 0.95)];
+  results.push(`INFO AC-SCR-09 100 pages: ${ms.length} drags, render p50 ${ms[ms.length >> 1]} ms, p95 ${p95} ms, max ${ms.at(-1)} ms`);
+  check("AC-SCR-09 100 pages: ≤ 2 pages drawn on open, reaches page 100, never draws an off-screen page", opened <= 2 && (await ds()).current === 100 && !bad.length, JSON.stringify(bad.slice(0, 2)));
+  check("AC-SCR-09 p95 render ≤ 8 ms", p95 <= 8, `(${p95} ms)`);
+  await send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await back();
+  await size(1180, 820);
+  }
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);

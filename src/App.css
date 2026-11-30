@@ -327,7 +327,7 @@ button.nb-title span { display: -webkit-box; -webkit-box-orient: vertical; -webk
 .progress.stack { flex-direction: column; align-items: stretch; gap: var(--space-2); }
 .progress.stack progress { flex: none; width: 100%; }
 .confirm .error-box { padding: 12px 14px; border-radius: var(--radius-sm); background: var(--color-danger-soft); color: var(--color-danger); font-size: var(--text-sm); margin-bottom: var(--space-4); }
-.menu-note { padding: var(--space-2) var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); }
+.menu-note, .menu-head { padding: var(--space-2) var(--space-3); color: var(--text-secondary); font-size: var(--text-xs); }
 /* dark toolbar on a PDF page: the near-black primary swatch gets a light ring so it doesn't vanish (BUG-35) */
 [data-theme="dark"] .editor.on-pdf .swatch[aria-label="สีดำ"] i { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55); }
 [data-theme="dark"] .editor.on-pdf .swatch[aria-label="สีดำ"][aria-pressed="true"] i { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55), 0 0 0 2px var(--bg-capsule), 0 0 0 3.6px var(--color-accent); }

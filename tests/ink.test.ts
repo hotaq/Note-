@@ -1,6 +1,6 @@
 // Run: npm test  (Node 24 runs TypeScript directly)
 import assert from "node:assert/strict";
-import { addPoint, autoTitle, checkSubjects, parseBg, commit, eraseAlong, hits, isPdfHead, onPaper, newNotebook, pageSize, parseNotebook, pdfPageSize, pdfTitle, penWidth, PDF_ERR, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
+import { addPoint, autoTitle, checkSubjects, clampView, docHeight, dropPage, layout, pageAt, parseBg, commit, eraseAlong, hits, isPdfHead, onPaper, newNotebook, pageSize, parseNotebook, pdfPageSize, pdfTitle, penWidth, PDF_ERR, redo, undo, validName, type History, type Stroke } from "../src/ink.ts";
 
 // AC-EDT-01: pressure changes width clearly
 assert.ok(penWidth(4, 0.9) > penWidth(4, 0.2) * 1.8);
@@ -30,17 +30,44 @@ assert.ok(onPaper(0, 0) && onPaper(794, 1123) && !onPaper(-1, 10) && !onPaper(10
 const page = newNotebook("a", "A", null).pages[0];
 const h: History = { undo: [], redo: [] };
 for (const y of [100, 200, 300]) commit(page, h, [...page.strokes, line(y)]);
-undo(page, h);
-undo(page, h);
+undo(h);
+assert.equal(undo(h), page);
 assert.equal(page.strokes.length, 1);
-redo(page, h);
+redo(h);
 assert.equal(page.strokes.length, 2);
 commit(page, h, [...page.strokes, line(400)]);
 assert.equal(h.redo.length, 0);
 commit(page, h, page.strokes.filter((s) => !hits(s, 200, 100, 12)));
 assert.equal(page.strokes.length, 2);
-undo(page, h);
+undo(h);
 assert.equal(page.strokes.length, 3);
+// AC-SCR-11: one history for the notebook: undo goes back to the latest stroke on whichever page it was
+const p2 = newNotebook("b", "B", null).pages[0];
+commit(p2, h, [line(50)]);
+assert.equal(undo(h), p2);
+assert.equal(p2.strokes.length, 0);
+assert.equal(redo(h), p2);
+dropPage(h, p2); // deleting a page drops its entries
+assert.ok(h.undo.every(([q]) => q === page) && undo(h) === page && redo(h) === page);
+assert.equal(undo({ undo: [], redo: [] }), null);
+
+// continuous scroll layout (§1): A4 = 1123 high, a 1123×632 slide scaled to the 794 column, GAP 24
+const L = layout([{ bg: "grid", strokes: [] }, { bg: "grid", strokes: [], w: 1123, h: 632 }, { bg: "grid", strokes: [] }]);
+assert.deepEqual(L.map((s) => [Math.round(s.k * 1000) / 1000, Math.round(s.top), Math.round(s.h)]), [[1, 0, 1123], [0.707, 1147, 447], [1, 1618, 1123]]);
+assert.equal(Math.round(docHeight(L)), 2741);
+assert.deepEqual([pageAt(L, -50), pageAt(L, 500), pageAt(L, 1130), pageAt(L, 1140), pageAt(L, 1600), pageAt(L, 1610), pageAt(L, 9999)], [0, 0, 0, 1, 1, 2, 2]);
+// clamp (§1.1, AC-SCR-04): first page top ≤ 16px, last page bottom ≥ view − 16px, centred column, short docs top-aligned
+const v = { w: 820, h: 1000, ox: 99, oy: 300 };
+clampView(v, 0.5, 2741);
+assert.deepEqual([v.ox, v.oy], [(820 - 397) / 2, 16]);
+v.oy = -5000; clampView(v, 1, 2741);
+assert.equal(v.oy, 1000 - 16 - 2741);
+v.ox = 50; clampView(v, 2, 2741); // zoomed: the column is wider than the view, no gap at its sides
+assert.equal(v.ox, 0);
+v.ox = -9999; clampView(v, 2, 2741);
+assert.equal(v.ox, 820 - 1588);
+v.oy = -300; clampView(v, 0.1, 2741);
+assert.equal(v.oy, 16);
 
 // Saved data round-trips; junk is rejected instead of crashing
 const nb = newNotebook("n1", "Week 05", "s1", "ruled");
