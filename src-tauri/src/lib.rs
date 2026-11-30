@@ -88,12 +88,16 @@ fn anchor(rect: [f64; 4], view: [f64; 4]) -> [f64; 4] {
 // Private copies for the Share Sheet. Unix only (iOS; tests on the Mac).
 #[cfg(any(target_os = "ios", all(test, unix)))]
 mod share {
+    use std::io::Read;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     static OPEN: AtomicBool = AtomicBool::new(false); // one sheet at a time, reserved before anything else
     static SEQ: AtomicU64 = AtomicU64::new(0);
+    /// Largest file shared (#22): a 150-page export (the PDF import limit) at ~1.3 MB per 2× JPEG page. Bigger ones
+    /// stay in Files; the cap bounds the temporary copy and how long it holds the one-sheet reservation.
+    pub const MAX_BYTES: u64 = 200 << 20;
 
     /// <app tmp>/share: only this app's copies live here
     #[cfg_attr(test, allow(dead_code))]
@@ -110,7 +114,7 @@ mod share {
     /// error for the user to see (BUG-38). Otherwise the copy goes to `present`, which owns the ticket from then on.
     pub fn request(doc: &Path, name: &str, base: &Path, present: impl FnOnce(Ticket, &Path) -> Result<(), String>) -> Result<(), String> {
         let Some(mut ticket) = Ticket::reserve() else { return Ok(()) };
-        let copy = ticket.copy(doc, name, base)?;
+        let copy = ticket.copy(doc, name, base, MAX_BYTES)?;
         present(ticket, &copy)
     }
 
@@ -126,7 +130,8 @@ mod share {
         /// Copy Documents/<name> into a new 0700 folder of its own as a 0600 file. Only a plain, visible .pdf name
         /// (no folders, no ".."); the source must be a regular file: a symlink fails at open (O_NOFOLLOW),
         /// O_NONBLOCK keeps a FIFO from hanging, and the type is read from the open descriptor (no swap in between).
-        pub fn copy(&mut self, doc: &Path, name: &str, base: &Path) -> Result<PathBuf, String> {
+        /// At most `max` bytes, counted while copying (a file that grows after it was opened is caught too).
+        pub fn copy(&mut self, doc: &Path, name: &str, base: &Path, max: u64) -> Result<PathBuf, String> {
             if !super::valid_name(name) {
                 return Err("share_pdf: bad file name".into());
             }
@@ -146,7 +151,9 @@ mod share {
             self.dir = Some(dir.clone());
             let path = dir.join(name);
             let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(err)?;
-            std::io::copy(&mut src, &mut dst).map_err(err)?;
+            if std::io::copy(&mut (&mut src).take(max + 1), &mut dst).map_err(err)? > max {
+                return Err(format!("ไฟล์ใหญ่เกิน {} MB แชร์จากแอปไม่ได้ — เปิดจาก Files › On My iPad › CEDT Notes แทน", max >> 20));
+            } // the partial copy goes with the ticket
             Ok(path)
         }
     }
@@ -335,7 +342,7 @@ mod tests {
 
         // a private copy: own 0700 folder, 0600 file, same bytes
         let mut first = share::Ticket::reserve().expect("free");
-        let copy = first.copy(&doc, "a.pdf", &base).unwrap();
+        let copy = first.copy(&doc, "a.pdf", &base, share::MAX_BYTES).unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-a");
         assert_eq!((mode(copy.parent().unwrap()), mode(&copy)), (0o700, 0o600));
         // a second request while the first sheet is up is refused before touching anything
@@ -350,7 +357,7 @@ mod tests {
         drop(first);
         assert!(!copy.parent().unwrap().exists());
         let mut next = share::Ticket::reserve().expect("free again");
-        let copy2 = next.copy(&doc, "a.pdf", &base).unwrap();
+        let copy2 = next.copy(&doc, "a.pdf", &base, share::MAX_BYTES).unwrap();
         assert_ne!(copy2.parent(), copy.parent());
         drop(next);
         // a free request copies and hands the ticket to the sheet; errors still reach the caller
@@ -365,12 +372,22 @@ mod tests {
         // refused sources leave nothing behind
         for bad in ["link.pdf", "inner-link.pdf", "dir.pdf", "pipe.pdf", "missing.pdf", "sub/b.pdf", "../secret.pdf", ".a.pdf", "c.txt", ""] {
             let mut t = share::Ticket::reserve().unwrap();
-            assert!(t.copy(&doc, bad, &base).is_err(), "{bad}");
+            assert!(t.copy(&doc, bad, &base, share::MAX_BYTES).is_err(), "{bad}");
         }
+        // #22 size cap, counted while copying: exactly at the cap is fine, one byte over fails and leaves nothing
+        let mut t = share::Ticket::reserve().unwrap();
+        assert_eq!(std::fs::read(t.copy(&doc, "a.pdf", &base, 6).unwrap()).unwrap(), b"%PDF-a");
+        drop(t);
+        let mut t = share::Ticket::reserve().unwrap();
+        let big = t.copy(&doc, "a.pdf", &base, 5).unwrap_err();
+        assert!(big.starts_with("ไฟล์ใหญ่เกิน"), "{big}");
+        drop(t);
+        assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+        assert!(share::Ticket::reserve().is_some());
         // copy failure (folder can't be written) → error, nothing left, reservation freed
         std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o500)).unwrap();
         let mut t = share::Ticket::reserve().unwrap();
-        assert!(t.copy(&doc, "a.pdf", &base).is_err());
+        assert!(t.copy(&doc, "a.pdf", &base, share::MAX_BYTES).is_err());
         drop(t);
         std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
