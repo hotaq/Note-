@@ -50,6 +50,10 @@ const clickSel = async (sel, wait = 120) => {
   await sleep(wait);
 };
 const click = (l, w) => clickSel(label(l), w);
+const goTo = async (page) => {
+  await clickSel("document.querySelector('.dock .ghost-btn')", 350);
+  await click(`ไปหน้า ${page}`);
+};
 // paper -> screen, mirrors fitView() at zoom 100% without pan
 const geo = () => js(`(() => { const r = document.querySelector('canvas').getBoundingClientRect();
   const top = 16, fit = (r.width >= 900 ? Math.min(860, r.width - 48) : r.width - 32) / 794; // v2 fit width
@@ -67,9 +71,10 @@ const pen = async (pts, pressure = 0.5) => {
 const line = (x0, y0, x1, y1, n = 30) => Array.from({ length: n }, (_, i) => [x0 + ((x1 - x0) * i) / (n - 1), y0 + ((y1 - y0) * i) / (n - 1)]);
 const touch = (type, pts, radius = 5) =>
   send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y, id = 1]) => ({ x, y, id, radiusX: radius, radiusY: radius })) });
-const finger = async (from, to, radius = 5) => {
+const finger = async (from, to, radius = 5, hold = 0) => {
   await touch("touchStart", [from], radius);
   for (const p of line(...from, ...to, 10).slice(1)) await touch("touchMove", [p], radius);
+  if (hold) await sleep(hold); // let the flick velocity expire before lifting
   await touch("touchEnd", []);
   await sleep(150);
 };
@@ -310,16 +315,30 @@ try {
     await pen(line(100, 200, 600, 200)); await pen(line(100, 300, 600, 300));
     await click("เพิ่มหน้าใหม่");
     check("add page -> 2/2 empty", (await strokes()) === 0 && !!(await center(label("รายการหน้า 2/2"))));
-    await click("หน้าก่อนหน้า");
-    check("< returns to page 1 with strokes", (await strokes()) === 2);
-    await click("หน้าถัดไป"); await click("รายการหน้า 2/2", 400); await click("ไปหน้า 1");
+    await goTo(1);
+    check("returning to page 1 keeps its strokes", (await strokes()) === 2);
+    await goTo(2); await goTo(1);
     check("drawer thumbnail switches to page 1", (await strokes()) === 2);
+    await click("รายการหน้า 1/2", 400);
     await shot("qa-pr1-drawer.png");
     await click("ลบหน้า 1"); await clickSel("document.querySelector('.secondary-btn')");
     check("delete page: cancel keeps both", (await js("document.querySelectorAll('.page-list li').length")) === 2);
     await click("ลบหน้า 1"); await clickSel("document.querySelector('.destructive-btn')");
     check("delete disabled at 1 page", await disabled("ลบหน้า 1"));
   });
+
+  await section("AC-SCR-07 reopening short landscape pages keeps the reading page", async () => {
+    const slides = Array.from({ length: 8 }, () => ({ bg: "blank", w: 1123, h: 632, strokes: [] }));
+    await dbPut([[`nb:${NB}`, mkNb(NB, "สมุด QA", null, { current: 1, pages: slides })]]);
+    await size(820, 1180);
+    const visits = [];
+    for (let i = 0; i < 2; i++) {
+      await reload();
+      visits.push(Number(await js("document.querySelector('canvas').dataset.current")));
+      await click("กลับไปไลบรารี");
+    }
+    check("repeated opens without scrolling preserve page 2", visits.join() === "2,2" && (await saved()).current === 1, `opened pages=${visits}`);
+  }, wipe);
 
   await section("AC-GES-01 palm rejection", async () => {
     const g = await geo();
@@ -341,13 +360,14 @@ try {
   });
 
   await section("AC-GES-02 pan", async () => {
+    await size(1180, 820); await click("รีเซ็ตซูม");
     const g = await geo();
-    await finger([500, 400], [560, 470]);
+    await finger([500, 470], [560, 400], 5, 120);
     await pen([[300, 300], [301, 300]]); // uses the un-panned mapping, so stored coords reveal the offset
     await waitSaved();
     const [x, y] = (await saved()).pages[0].strokes[0].pts;
     const dx = (300 - x) * g.fit, dy = (300 - y) * g.fit;
-    check("paper follows finger by (60,70)px", Math.abs(dx - 60) < 3 && Math.abs(dy - 70) < 3, `(${dx.toFixed(1)}, ${dy.toFixed(1)})`);
+    check("paper scrolls up 70px with horizontal movement clamped", Math.abs(dx) < 3 && Math.abs(dy + 70) < 3, `(${dx.toFixed(1)}, ${dy.toFixed(1)})`);
     check("page itself does not scroll", (await js("window.scrollY + window.scrollX + document.documentElement.scrollTop + document.body.scrollTop")) === 0);
     check("canvas touch-action none", (await js("getComputedStyle(document.querySelector('canvas')).touchAction")) === "none");
   });
@@ -461,30 +481,32 @@ try {
     await touch("touchStart", [[n.x, n.y]]); await touch("touchEnd", []); await sleep(200);
   };
   await section("page change while pen is down", async () => {
-    await click("เพิ่มหน้าใหม่"); await click("หน้าก่อนหน้า");
+    await click("เพิ่มหน้าใหม่"); await goTo(1);
     const g = await geo();
     await penEvt("mousePressed", at(g, [100, 200]), 0.5);
     await penEvt("mouseMoved", at(g, [300, 200]), 0.5);
-    await tapMidStroke(g, "หน้าถัดไป");
+    await tapMidStroke(g, "รายการหน้า 1/2");
+    await tapMidStroke(g, "ไปหน้า 2");
     await penEvt("mouseMoved", at(g, [400, 200]), 0.5);
     await penEvt("mouseReleased", at(g, [400, 200]), 0, 0);
     await sleep(1100);
     const nb = await saved(), per = nb.pages.map((p) => p.strokes.length).join();
     await shot("qa-pr1-bug2-stroke-on-page2.png");
-    check("BUG-2a stroke stays on the page where it started", per === "1,0", `now on page ${nb.current + 1}, strokes per page=${per}`);
+    const ys = nb.pages[0].strokes[0]?.pts.filter((_, i) => i % 3 === 1) ?? [];
+    check("BUG-2a page switch keeps the horizontal stroke on page 1 without a spurious tail", nb.current === 1 && per === "1,0" && ys.length > 1 && ys.every(y => Math.abs(y - 200) < 2), `now on page ${nb.current + 1}, strokes per page=${per}, y=${Math.min(...ys)}..${Math.max(...ys)}`);
   });
   await section("page change during eraser drag", async () => {
     await pen(line(100, 200, 600, 200)); await pen(line(100, 300, 600, 300));
-    await click("เพิ่มหน้าใหม่"); await click("หน้าก่อนหน้า"); await click("ยางลบ");
+    await click("เพิ่มหน้าใหม่"); await goTo(1); await click("ยางลบ");
     const g = await geo();
     await penEvt("mousePressed", at(g, [700, 800]), 0.5); // empty area
-    await tapMidStroke(g, "หน้าถัดไป");
+    await tapMidStroke(g, "รายการหน้า 1/2");
+    await tapMidStroke(g, "ไปหน้า 2");
     await penEvt("mouseReleased", at(g, [700, 800]), 0, 0); await sleep(150);
-    const before = await strokes();
-    if (!(await disabled("ย้อนกลับ (Undo)"))) await click("ย้อนกลับ (Undo)");
-    const after = await strokes();
-    await shot("qa-pr1-bug2-page1-copied-to-page2.png");
-    check("BUG-2b undo on page 2 never brings in page 1 strokes", after === 0, `page 2: ${before} stroke(s), after undo ${after}`);
+    check("page switch moved away from the original eraser page", await js("document.querySelector('canvas').dataset.current === '2'") && (await strokes()) === 0);
+    await click("ย้อนกลับ (Undo)"); await waitSaved();
+    const nb = await saved(), counts = nb.pages.map(p => p.strokes.length);
+    check("BUG-2b notebook undo affects only the original page", counts.join() === "1,0", `per page=${counts}`);
   });
 
   await section("drawing outside the paper", async () => {
@@ -708,10 +730,10 @@ try {
     const meta = await js(`${card("Week 05")}.textContent`);
     check("card shows subject, page count and edit time", /Math II/.test(meta) && /2 หน้า/.test(meta) && /แก้ไข/.test(meta), meta);
     await openCard("Fourier"); await back();
-    await openCard("Week 05"); await click("หน้าก่อนหน้า"); await back();
+    await openCard("Week 05"); await goTo(1); await back();
     check("only turning pages does not reorder", (await titles())[0] === "Week 05" || (await titles())[0] === "Fourier", (await titles()).join());
     const order = (await titles()).join();
-    await openCard("Week 05"); await click("หน้าถัดไป"); await sleep(200); await back();
+    await openCard("Week 05"); await goTo(2); await sleep(200); await back();
     check("page turn leaves order unchanged", (await titles()).join() === order);
     await load(); await openCard("Week 05");
     check("reopens on the last read page", !!(await center(label("รายการหน้า 2/2"))));
@@ -977,12 +999,13 @@ try {
   }, wipe);
 
   await section("mouse pan and zoom (spec 4.2)", async () => {
+    await size(1180, 820); await click("รีเซ็ตซูม");
     const g = await geo(), p = at(g, [400, 500]);
     const probe = async () => { await pen([[300, 300], [301, 300]]); await waitSaved(); const s = (await saved()).pages[0].strokes.at(-1).pts; await click("ย้อนกลับ (Undo)"); return [(300 - s[0]) * g.fit, (300 - s[1]) * g.fit]; };
     await js("addEventListener('wheel', (e) => (window.__dy = e.deltaY), true)");
-    await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: -100 }); await sleep(200);
+    await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: 100 }); await sleep(200);
     const dy = await js("window.__dy"), w = await probe();
-    check("wheel pans", dy < 0 && Math.abs(w[1] + dy) < 3, `event deltaY=${dy}, moved ${w.map(Math.round)}`);
+    check("wheel pans", dy > 0 && Math.abs(w[1] + dy) < 3, `event deltaY=${dy}, moved ${w.map(Math.round)}`);
     await click("รีเซ็ตซูม");
     await send("Input.dispatchMouseEvent", { type: "mouseWheel", ...p, deltaX: 0, deltaY: -50, modifiers: 2 }); await sleep(200);
     check("ctrl+wheel zooms", (await zoom()) !== "100%", await zoom());
@@ -990,11 +1013,11 @@ try {
     await send("Input.dispatchKeyEvent", { type: "keyDown", code: "Space", key: " ", windowsVirtualKeyCode: 32 });
     const m = { button: "left", pointerType: "mouse", clickCount: 1 };
     await send("Input.dispatchMouseEvent", { type: "mousePressed", ...p, ...m, buttons: 1 });
-    for (let i = 1; i <= 10; i++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x + i * 6, y: p.y + i * 4, ...m, buttons: 1 });
-    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x + 60, y: p.y + 40, ...m, buttons: 0 });
+    for (let i = 1; i <= 10; i++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x + i * 6, y: p.y - i * 4, ...m, buttons: 1 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: p.x + 60, y: p.y - 40, ...m, buttons: 0 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", code: "Space", key: " ", windowsVirtualKeyCode: 32 }); await sleep(200);
     const before = await strokes(), d = await probe();
-    check("space+drag pans without drawing", before === 0 && Math.abs(d[0] - 60) < 4 && Math.abs(d[1] - 40) < 4, `strokes=${before}, moved ${d.map(Math.round)}`);
+    check("space+drag pans without drawing", before === 0 && Math.abs(d[0]) < 4 && Math.abs(d[1] + 40) < 4, `strokes=${before}, moved ${d.map(Math.round)}`);
   });
 
   // ======== PR #3: PDF export (spec 4.6, AC-PDF) ========
@@ -1048,7 +1071,7 @@ try {
     await js("window.__blob = null"); await cardMenu("สมุด QA", "ส่งออก PDF"); await clickSel(sw("เส้นบรรทัด")); await submit(); await exported();
     a = await analyze(); const [x1, x2] = a.pages.map((p) => p.px);
     check("background switch off: no grid/ruled lines, ink kept", a.count === 3 && white(x1.grid) && white(x2.rule) && lum(x1.ink) < 80 && x2.red[0] > 170, summary(a));
-    await openCard("สมุด QA"); await click("หน้าถัดไป"); await clickSel(label("ส่งออก PDF"), 200); await scope("เฉพาะหน้าปัจจุบัน");
+    await openCard("สมุด QA"); await goTo(3); await clickSel(label("ส่งออก PDF"), 200); await scope("เฉพาะหน้าปัจจุบัน");
     await js("window.__blob = null"); await submit(); await exported(); a = await analyze();
     check("from the editor, current page follows page navigation", a.count === 1 && a.pages[0].px.green[1] > a.pages[0].px.green[0] + 40, summary(a));
   }, wipe);
@@ -1266,7 +1289,7 @@ try {
     await side("สมุดทั้งหมด");
     await clickSel(q(".continue-card"), 600);
     check("tap opens that page directly", (await has("canvas[data-strokes]")) && !!(await center(label("รายการหน้า 3/3"))) && (await strokes()) === 1);
-    await click("หน้าก่อนหน้า"); await back();
+    await goTo(2); await back();
     check("turning pages updates the tag and preview", (await list(".continue-card .page-tag"))[0] === "หน้า 2/3" && (await inked()) === 0, `${(await list(".continue-card .page-tag"))[0]}, ${await inked()} red px`);
     await cardMenu("ใหม่สุด", "ลบสมุด"); await confirmYes();
     check("delete updates row and totals", (await names()).join() === "กลาง,เก่าสุด" && (await text(".side-foot")).includes("2 หน้า"));
@@ -1364,7 +1387,7 @@ try {
     await openApp();
     for (const [w, h] of [[1180, 820], [820, 1180], [744, 1133]]) {
       await size(w, h); await load(); await openCard("สมุด QA");
-      const m = await js(`(() => { const d = ${q(".dock")}.getBoundingClientRect(), s = ${q(".stage")}.getBoundingClientRect(), t = ${q(".pencil-tag")}; return { mid: Math.round(d.left + d.width / 2 - innerWidth / 2), gap: Math.round(d.top - s.bottom), bottom: Math.round(innerHeight - d.bottom), pencil: getComputedStyle(t).display !== "none", text: ${q(".dock")}.textContent.replace(/\\s+/g, " "), all: ["รีเซ็ตซูม", "หน้าก่อนหน้า", "หน้าถัดไป", "เพิ่มหน้าใหม่"].every((l) => ${q(".dock")}.querySelector('[aria-label="' + l + '"]')), docks: document.querySelectorAll('.dock').length }; })()`);
+      const m = await js(`(() => { const d = ${q(".dock")}.getBoundingClientRect(), s = ${q(".stage")}.getBoundingClientRect(), t = ${q(".pencil-tag")}; return { mid: Math.round(d.left + d.width / 2 - innerWidth / 2), gap: Math.round(d.top - s.bottom), bottom: Math.round(innerHeight - d.bottom), pencil: getComputedStyle(t).display !== "none", text: ${q(".dock")}.textContent.replace(/\\s+/g, " "), all: !!document.querySelector('.dock [aria-label^="หน้า "][aria-label$="เปิดรายการหน้า"]') && !document.querySelector('.dock [aria-label="หน้าถัดไป"], .dock [aria-label="หน้าก่อนหน้า"]') && ["รีเซ็ตซูม", "เพิ่มหน้าใหม่"].every((l) => ${q(".dock")}.querySelector('[aria-label="' + l + '"]')), docks: document.querySelectorAll('.dock').length }; })()`);
       const bad = await reachable(".dock button");
       check(`${w}x${h}: one centred capsule below the stage`, m.docks === 1 && m.all && Math.abs(m.mid) <= 2 && m.gap >= 0 && m.bottom >= 0 && !bad.length && m.pencil === (w >= 900), `offset=${m.mid} gap=${m.gap} pencil=${m.pencil} "${m.text}" ${bad.join("; ")}`);
       await touch("touchStart", [[w / 2 - 60, 400, 1], [w / 2 + 60, 400, 2]]); await touch("touchMove", [[w / 2 - 120, 400, 1], [w / 2 + 120, 400, 2]]); await touch("touchEnd", []); await sleep(200);
@@ -1656,7 +1679,7 @@ try {
     check("new ruled notebook is painted with the right menu state", (await (async () => { await click("พื้นหลังกระดาษ", 250); const v = await js(`${q('.popover .menu-item[aria-pressed="true"]')}.textContent`); await click("พื้นหลังกระดาษ", 200); return v; })()) === "เส้นบรรทัด");
     await shot("qa-pr10-ruled.png"); await back();
     await dbPut([["nb:old", mkNb("old", "เก่า blank", null, { pages: [pg("blank", []), pg("grid", [])] })]]); await load();
-    await openCard("เก่า blank"); await click("หน้าถัดไป"); await sleep(300); await back();
+    await openCard("เก่า blank"); await goTo(2); await sleep(300); await back();
     check("opening or paging an old notebook keeps lastBg", (await getLS(BG_KEY)) === "ruled" && (await create()).pages[0].bg === "ruled");
     await openCard("เก่า blank"); await background("เปล่า"); await sleep(1100); await back();
     check("changing paper in an old notebook updates lastBg", (await create()).pages[0].bg === "blank");
@@ -1797,9 +1820,10 @@ try {
 
   for (const [r, moves] of [[20, true], [62.6, true], [75, true], [76, false], [90, false]]) {
     await section(`PR12 finger drawing off: ${2 * r}px contact ${moves ? "pans" : "is ignored"}`, async () => {
-      await finger([500, 400], [560, 470], r);
+      await size(1180, 820); await click("รีเซ็ตซูม");
+      await finger([500, 470], [560, 400], r, 120);
       const none = (await strokes()) === 0, d = await offset();
-      check(`${2 * r}px drag: no ink, paper ${moves ? "follows (60,70)" : "stays"}`, none && Math.abs(d[0] - (moves ? 60 : 0)) <= 3 && Math.abs(d[1] - (moves ? 70 : 0)) <= 3, `moved ${d}`);
+      check(`${2 * r}px drag: no ink, paper ${moves ? "moves (0,-70)" : "stays"}`, none && Math.abs(d[0]) <= 3 && Math.abs(d[1] - (moves ? -70 : 0)) <= 3, `moved ${d}`);
     });
   }
   await section("PR12 two 40px fingers pinch", async () => {
