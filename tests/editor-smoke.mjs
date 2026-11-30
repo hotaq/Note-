@@ -992,6 +992,34 @@ try {
   await click("สีม่วง");
   await sleep(300);
   check("#8 picking the last colour keeps it in view", await selVisible());
+  // BUG-37: every colour — first, middle, last; pen and highlighter — is fully visible (not under the size chip)
+  // after a tap from the first colour, and after picking it at 900px then narrowing to 375px
+  const clipped = async (tool, how) => {
+    const bad = [];
+    if (!(await evaluate(`document.querySelector('[aria-label="${tool}"]').ariaPressed === "true"`))) await click(tool); // a second tap opens its size popover
+    await sleep(200);
+    for (const l of await evaluate(`[...document.querySelectorAll(".swatches .swatch")].map((b) => b.getAttribute("aria-label"))`)) {
+      await how(l);
+      if (!(await selVisible())) bad.push(l);
+    }
+    return bad;
+  };
+  for (const tool of ["ไฮไลต์", "ปากกา"]) {
+    const afterTap = await clipped(tool, async (l) => {
+      await evaluate(`document.querySelector(".swatches .swatch").click()`);
+      await sleep(250);
+      await click(l);
+      await sleep(300);
+    });
+    check(`BUG-37 375px ${tool}: every colour fully visible after a tap`, !afterTap.length, afterTap.join(","));
+    const afterNarrow = await clipped(tool, async (l) => {
+      await size(900, 700);
+      await click(l);
+      await sleep(200);
+      await size(375, 700);
+    });
+    check(`BUG-37 900 → 375px ${tool}: every colour fully visible`, !afterNarrow.length, afterNarrow.join(","));
+  }
   await click("สีดำ");
   await sleep(300);
   // #9: at 375 / 320px the size chip stays inside the tool capsule
