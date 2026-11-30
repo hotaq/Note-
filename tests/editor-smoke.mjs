@@ -157,7 +157,19 @@ try {
 
   // AC-QCR-01/02: one tap (no dialog) creates a notebook in the filtered subject with an auto title, grid paper by default
   await clickText(".side-item", "Math II");
+  // BUG-39: a second tap right after the first notebook is stored, before React draws the editor (the library and its
+  // button are still there): it must not make a second notebook. The tap is sent from the write's completion, a few
+  // microtasks later (after the app reacted to the write) but before any rendering task, so the timing is exact.
+  await evaluate(`(() => { const real = IDBDatabase.prototype.transaction, set = Object.getOwnPropertyDescriptor(IDBTransaction.prototype, "oncomplete").set;
+    IDBDatabase.prototype.transaction = function (...a) { const tx = real.apply(this, a); if (a[1] !== "readwrite") return tx;
+      IDBDatabase.prototype.transaction = real; // the first write only
+      Object.defineProperty(tx, "oncomplete", { set(fn) { set.call(tx, () => { fn(); let p = Promise.resolve(); for (let i = 0; i < 50; i++) p = p.then(() => {});
+        p.then(() => { const b = document.querySelector(".lib-top .cta-btn"); window.__lateTap = !!b; b?.click(); }); }); } });
+      return tx; }; })()`);
   await clickText(".lib-top .cta-btn", "สมุดใหม่");
+  await sleep(500);
+  const made = (await savedNbs()).filter((n) => n.title.startsWith(`Math II · ${day}`)).map((n) => n.title);
+  check("BUG-39 second tap before the editor is drawn: one notebook", (await evaluate("window.__lateTap")) === true && made.length === 1, `late tap landed=${await evaluate("window.__lateTap")} → ${JSON.stringify(made)}`);
   check("AC-QCR-01 + สมุดใหม่: no dialog, editor opens", !(await dialogOpen()) && (await strokes()) === 0);
   check("AC-QCR-02 auto title <วิชา> · <วัน เดือน>", (await evaluate("document.querySelector('.nb-title').textContent")) === `Math II · ${day}`);
   const qc = await savedNb(`Math II · ${day}`);
