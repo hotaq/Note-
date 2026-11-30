@@ -97,7 +97,19 @@ mod share {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     /// Largest file shared (#22): a 150-page export (the PDF import limit) at ~1.3 MB per 2× JPEG page. Bigger ones
     /// stay in Files; the cap bounds the temporary copy and how long it holds the one-sheet reservation.
-    pub const MAX_BYTES: u64 = 200 << 20;
+    /// Decimal (200,000,000 bytes) so the "200 MB" users read is the real limit.
+    pub const MAX_BYTES: u64 = 200_000_000;
+    pub fn too_big(max: u64) -> String {
+        format!("ไฟล์ใหญ่เกิน {} MB แชร์จากแอปไม่ได้ — เปิดจาก Files › On My iPad › CEDT Notes แทน", max / 1_000_000)
+    }
+    /// Copy at most `max` bytes, counted while copying (a file that grows after it was checked is caught too)
+    pub fn capped(src: &mut impl Read, dst: &mut impl std::io::Write, max: u64) -> Result<(), String> {
+        match std::io::copy(&mut src.take(max + 1), dst) {
+            Ok(n) if n > max => Err(too_big(max)),
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
 
     /// <app tmp>/share: only this app's copies live here
     #[cfg_attr(test, allow(dead_code))]
@@ -130,7 +142,8 @@ mod share {
         /// Copy Documents/<name> into a new 0700 folder of its own as a 0600 file. Only a plain, visible .pdf name
         /// (no folders, no ".."); the source must be a regular file: a symlink fails at open (O_NOFOLLOW),
         /// O_NONBLOCK keeps a FIFO from hanging, and the type is read from the open descriptor (no swap in between).
-        /// At most `max` bytes, counted while copying (a file that grows after it was opened is caught too).
+        /// At most `max` bytes: a file already bigger is refused from its size before anything is written (fast), and
+        /// the copy itself stops past `max` (the size can change after it was read).
         pub fn copy(&mut self, doc: &Path, name: &str, base: &Path, max: u64) -> Result<PathBuf, String> {
             if !super::valid_name(name) {
                 return Err("share_pdf: bad file name".into());
@@ -140,8 +153,12 @@ mod share {
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(doc.join(name))
                 .map_err(|_| "share_pdf: not an exported PDF")?;
-            if !src.metadata().map_err(|e| e.to_string())?.is_file() {
+            let meta = src.metadata().map_err(|e| e.to_string())?;
+            if !meta.is_file() {
                 return Err("share_pdf: not a regular file".into());
+            }
+            if meta.len() > max {
+                return Err(too_big(max));
             }
             let err = |e: std::io::Error| e.to_string();
             std::fs::DirBuilder::new().recursive(true).mode(0o700).create(base).map_err(err)?;
@@ -151,9 +168,7 @@ mod share {
             self.dir = Some(dir.clone());
             let path = dir.join(name);
             let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path).map_err(err)?;
-            if std::io::copy(&mut (&mut src).take(max + 1), &mut dst).map_err(err)? > max {
-                return Err(format!("ไฟล์ใหญ่เกิน {} MB แชร์จากแอปไม่ได้ — เปิดจาก Files › On My iPad › CEDT Notes แทน", max >> 20));
-            } // the partial copy goes with the ticket
+            capped(&mut src, &mut dst, max)?; // over the cap: the partial copy goes with the ticket
             Ok(path)
         }
     }
@@ -374,16 +389,26 @@ mod tests {
             let mut t = share::Ticket::reserve().unwrap();
             assert!(t.copy(&doc, bad, &base, share::MAX_BYTES).is_err(), "{bad}");
         }
-        // #22 size cap, counted while copying: exactly at the cap is fine, one byte over fails and leaves nothing
+        // #22 size cap: exactly at the cap is fine; one byte over is refused from the file size before any folder or
+        // copy is made (checked while the ticket is still held), and the reservation is freed
         let mut t = share::Ticket::reserve().unwrap();
         assert_eq!(std::fs::read(t.copy(&doc, "a.pdf", &base, 6).unwrap()).unwrap(), b"%PDF-a");
         drop(t);
         let mut t = share::Ticket::reserve().unwrap();
         let big = t.copy(&doc, "a.pdf", &base, 5).unwrap_err();
         assert!(big.starts_with("ไฟล์ใหญ่เกิน"), "{big}");
-        drop(t);
         assert_eq!(std::fs::read_dir(&base).unwrap().count(), 0);
+        drop(t);
         assert!(share::Ticket::reserve().is_some());
+        // ...and the copy itself stops past the cap (a file that grew after its size was read)
+        let mut out = Vec::new();
+        assert!(share::capped(&mut &b"%PDF-abcdef"[..], &mut out, 6).unwrap_err().starts_with("ไฟล์ใหญ่เกิน"));
+        assert_eq!(out.len(), 7); // 11 bytes offered: reading stopped at cap + 1, never more
+        out.clear();
+        assert_eq!(share::capped(&mut &b"%PDF-a"[..], &mut out, 6), Ok(()));
+        assert_eq!(out, b"%PDF-a");
+        // the limit users read is the real one: "200 MB" for a 200,000,000-byte cap (one byte more is refused)
+        assert!(share::too_big(share::MAX_BYTES).contains("ใหญ่เกิน 200 MB") && share::MAX_BYTES == 200_000_000);
         // copy failure (folder can't be written) → error, nothing left, reservation freed
         std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o500)).unwrap();
         let mut t = share::Ticket::reserve().unwrap();
