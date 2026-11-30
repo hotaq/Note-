@@ -1073,6 +1073,177 @@ try {
       return x.width >= 44 && x.left >= 0 && x.right <= innerWidth && hit && b.contains(hit) ? "" : "covered or off-screen"; })()`);
     check(`BUG-26 ${w}px: retry button not covered`, r === "", r);
   }
+
+  // ---- INK-01 latency + INK-02 fast writing (iPad report: lag while writing, quick strokes missing) ----
+  await size(1180, 820);
+  await reload(); // drops BUG-26's failing put
+  const lines = (n, w, h) => Array.from({ length: n }, (_, i) => ({ tool: i % 10 ? "pen" : "hl", color: i % 10 ? "primary" : "yellow", size: i % 10 ? 2.5 : 18,
+    pts: Array.from({ length: 60 }, (_, k) => [20 + ((i * 37) % (w - 260)) + k * 4, 20 + ((i * 53) % (h - 60)) + 12 * Math.sin(k / 3), 0.3 + (k % 7) / 10]).flat() }));
+  const putNb = (nb) => evaluate(`new Promise((res, rej) => { const r = indexedDB.open("cedt-notes"); r.onsuccess = () => { const tx = r.result.transaction("kv", "readwrite");
+    tx.objectStore("kv").put(${JSON.stringify(nb)}, "nb:" + ${JSON.stringify(nb.id)}); tx.oncomplete = () => { r.result.close(); res(true); }; tx.onerror = () => rej(tx.error); }; })`);
+  const slides = await rawNb("Lecture Slides 16x9");
+  await putNb({ v: 1, id: "perf-a4", title: "Perf A4 400", subjectId: null, updatedAt: Date.now(), current: 0, pages: [{ bg: "grid", strokes: lines(400, 794, 1123) }] });
+  await putNb({ ...slides, id: "perf-pdf", title: "Perf PDF 400", current: 0, pages: [{ ...slides.pages[0], strokes: lines(400, 1123, 632) }] });
+  await putNb({ ...slides, id: "ink-pdf", title: "Ink colours PDF", current: 0, pages: [{ ...slides.pages[0], strokes: [] }] });
+  await putNb({ v: 1, id: "ink-a4", title: "Ink colours A4", subjectId: null, updatedAt: Date.now(), current: 0,
+    pages: [{ bg: "blank", strokes: [{ tool: "pen", color: "blue", size: 6, pts: [400, 150, 1, 400, 450, 1] }] }] });
+  await reload();
+  // a pen stroke is added to the page layer on its own: the page must look the same as a full repaint, and the overlay is empty again
+  // (before the meter below: reading pixels every frame moves Chrome's canvas to another rasterizer)
+  await openNb("Perf A4 400");
+  await settled();
+  await pen(cursive(150, 700, 400), await geo());
+  await sleep(150);
+  // compares with the previous call in the page; > 16 per channel: the shadow blur can differ by 1 between two full repaints
+  const layers = () => evaluate(`(() => { const [a, b] = document.querySelectorAll(".stage canvas"), d = b?.getContext("2d").getImageData(0, 0, b.width, b.height).data ?? [];
+    let ink = 0, diff = 0; for (let i = 3; i < d.length; i += 4) ink += d[i] > 0;
+    const q = a.getContext("2d").getImageData(0, 0, a.width, a.height).data, pr = window.__page; window.__page = q;
+    if (pr) for (let i = 0; i < q.length; i++) diff += Math.abs(q[i] - pr[i]) > 16; return { overlay: ink, diff }; })()`);
+  const inc = await layers();
+  await size(1180, 821); await size(1180, 820); await settled(); await sleep(150);
+  const full = await layers();
+  check("INK-01 page after a stroke = full repaint, overlay cleared", full.diff === 0 && inc.overlay === 0, `(differing values ${full.diff}, overlay px ${inc.overlay})`);
+  await back();
+
+  // frame time = the editor's requestAnimationFrame callback + reading 1 pixel of each layer, which waits for the
+  // drawing to be rasterized (Chrome rasterizes later on another thread); ctx.stroke() calls per frame
+  const meter = `(() => { if (window.__ink) return; const raf = requestAnimationFrame.bind(window), st = CanvasRenderingContext2D.prototype.stroke;
+    window.__ink = { ms: [], ops: [], n: 0, on: false };
+    window.requestAnimationFrame = (cb) => raf((t) => { const a = performance.now(), n0 = __ink.n; cb(t); if (__ink.on) { for (const k of document.querySelectorAll(".stage canvas")) k.getContext("2d").getImageData(0, 0, 1, 1); __ink.ms.push(performance.now() - a); __ink.ops.push(__ink.n - n0); } });
+    CanvasRenderingContext2D.prototype.stroke = function (...a) { __ink.n++; return st.apply(this, a); }; })()`;
+  const measure = async (gp, w, h) => {
+    await evaluate(meter);
+    await settled();
+    await evaluate("__ink.ms = []; __ink.ops = []; __ink.on = true");
+    const at = ([x, y]) => ({ x: gp.left + x * gp.fit, y: gp.top + y * gp.fit }), base = { button: "left", pointerType: "pen", clickCount: 1 };
+    const pts = range(150, (t) => [w * 0.15 + t * w * 0.7, h * 0.5 + 40 * Math.sin(t * 20), 0.6]);
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(pts[0]), ...base, buttons: 1, force: 0.6 });
+    for (const p of pts.slice(1)) { await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(p), ...base, buttons: 1, force: 0.6 }); await sleep(4); }
+    await sleep(50);
+    const n = await evaluate("__ink.ms.length");
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at(pts.at(-1)), ...base, buttons: 0, force: 0 });
+    // pen-up: the stroke joins the page (before: a full repaint) in the next frame
+    const r = await evaluate(`new Promise((res) => requestAnimationFrame(() => setTimeout(() => { __ink.on = false; const s = __ink.ms.slice(0, ${n}).sort((a, b) => a - b),
+      q = (f) => s[Math.min(s.length - 1, Math.floor(s.length * f))] ?? 0;
+      res({ frames: s.length, p50: q(0.5), p95: q(0.95), max: s.at(-1) ?? 0, ops: Math.max(0, ...__ink.ops.slice(0, ${n})), up: Math.max(0, ...__ink.ms.slice(${n})) }); }, 50)))`);
+    return r;
+  };
+  const fmt = (r) => `frames=${r.frames} p50=${r.p50.toFixed(2)}ms p95=${r.p95.toFixed(2)}ms max=${r.max.toFixed(2)}ms stroke-calls/frame max=${r.ops}, pen-up frame ${r.up.toFixed(2)}ms`;
+  for (const [title, w, h] of [["Perf A4 400", 794, 1123], ["Perf PDF 400", 1123, 632]]) {
+    await openNb(title);
+    if (w > h) await bgLoaded(w, h);
+    const n0 = await strokes(), r = await measure(await geoPage(w, h), w, h);
+    results.push(`INFO INK-01 ${title} writing: ${fmt(r)}`);
+    // only the live stroke is drawn per frame: a few calls, not the page's 400 strokes × 60 segments
+    check(`INK-01 ${title}: a frame draws only the new ink`, r.frames > 0 && r.ops < 100, fmt(r));
+    const n1 = await strokes();
+    check(`INK-01 ${title}: stroke kept`, n1 === n0 + 1, `(${n0} → ${n1})`);
+    await back();
+  }
+
+  // INK-02: 40 strokes with no pause between pen-up and the next pen-down, 10 of them "flicks" (down at A, up at B, no move)
+  await openNb("Perf A4 400");
+  const before = await strokes();
+  const gf = await geo(), at2 = ([x, y]) => ({ x: gf.left + x * gf.fit, y: gf.top + y * gf.fit }), pb = { button: "left", pointerType: "pen", clickCount: 1 };
+  for (let i = 0; i < 40; i++) {
+    const x = 120 + (i % 10) * 55, y = 300 + Math.floor(i / 10) * 60, flick = i % 4 === 3;
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at2([x, y]), ...pb, buttons: 1, force: 0.5 });
+    if (!flick) for (let k = 1; k <= 3; k++) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at2([x + k * 10, y + k * 8]), ...pb, buttons: 1, force: 0.5 });
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at2([x + 30, y + 24]), ...pb, buttons: 0, force: 0 });
+  }
+  const fast = (await strokes()) - before;
+  await sleep(1200); // the 800 ms debounced save
+  const tails = (await rawNb("Perf A4 400")).pages[0].strokes.slice(-40).map((s) => [s.pts.length / 3, s.pts.at(-3), s.pts.at(-2)]);
+  const short = tails.filter(([n, x], i) => n < 2 || Math.abs(x - (120 + (i % 10) * 55 + 30)) > 1);
+  results.push(`INFO INK-02 fast writing: sent 40, drawn ${fast}, lost ${40 - fast}, strokes missing their end ${short.length}`);
+  check("INK-02 fast writing: no stroke lost", fast === 40, `(drawn ${fast}/40)`);
+  check("INK-02 every stroke reaches its pen-up point (flicks too)", short.length === 0, JSON.stringify(short.slice(0, 3)));
+  // the next pen-down before the last pen-up (another pointerId), and a cancel straight after pen-down (iOS gesture)
+  const synth = await evaluate(`(async () => { const c = document.querySelector("canvas"), r = c.getBoundingClientRect(), f = (t, id, x, y) =>
+      c.dispatchEvent(new PointerEvent(t, { pointerId: id, pointerType: "pen", isPrimary: true, bubbles: true, cancelable: true, clientX: r.left + x, clientY: r.top + y, pressure: t === "pointerup" ? 0 : 0.5, buttons: t === "pointerup" ? 0 : 1 }));
+    const n0 = Number(c.dataset.strokes), raf = () => new Promise((ok) => requestAnimationFrame(() => ok()));
+    f("pointerdown", 71, 200, 500); f("pointermove", 71, 240, 520); f("pointerdown", 72, 300, 500); f("pointermove", 72, 340, 520);
+    f("pointerup", 71, 240, 520); f("pointermove", 72, 380, 540); f("pointerup", 72, 400, 550); await raf();
+    const n1 = Number(c.dataset.strokes); f("pointerdown", 73, 200, 600); f("pointercancel", 73, 200, 600); await raf();
+    const n2 = Number(c.dataset.strokes); f("pointerdown", 74, 200, 700); f("pointerup", 74, 300, 700); await raf(); // all movement only in pointerup
+    const g = (t, x, p) => c.dispatchEvent(new PointerEvent(t, { pointerId: 75, pointerType: "pen", isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + 650, pressure: p, buttons: 1 }));
+    g("pointerdown", 450, 0.2); g("pointermove", 480, 0); g("pointermove", 510, 0.2); f("pointerup", 75, 510, 650); await raf(); // iPad: pressure 0 on a move mid-stroke
+    return [n1 - n0, n2 - n1, Number(c.dataset.strokes) - n2]; })()`);
+  check("INK-02 pen-down before the previous pen-up: both strokes kept", synth[0] === 2, `(${synth[0]})`);
+  check("INK-02 pointercancel keeps the ink drawn so far", synth[1] === 1, `(${synth[1]})`);
+  await sleep(1200);
+  const [flick, light] = (await rawNb("Perf A4 400")).pages[0].strokes.slice(-2).map((s) => s.pts);
+  check("INK-02 flick: movement reported only by pointerup is drawn", synth[2] === 2 && flick.length >= 6, `(points ${flick.length / 3})`);
+  // predicted tail (getPredictedEvents): drawn on the overlay while writing, gone and not saved after pen-up
+  const tail = await evaluate(`(async () => { const c = document.querySelector("canvas"), o = document.querySelector("canvas.live"), r = c.getBoundingClientRect(), d = c.width / r.width;
+    const ev = (t, x, extra = {}) => new PointerEvent(t, { pointerId: 76, pointerType: "pen", isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + 640, pressure: 0.5, buttons: 1, ...extra });
+    const raf = () => new Promise((ok) => requestAnimationFrame(() => ok())), at = (x) => o.getContext("2d").getImageData(Math.round(x * d), Math.round(640 * d), 1, 1).data[3];
+    c.dispatchEvent(ev("pointerdown", 200)); c.dispatchEvent(ev("pointermove", 220, { predictedEvents: [ev("pointermove", 300)] })); await raf();
+    const shown = at(280); c.dispatchEvent(ev("pointerup", 220, { pressure: 0, buttons: 0 })); await raf();
+    return { supported: typeof PointerEvent.prototype.getPredictedEvents === "function", shown, after: at(280), left: r.left }; })()`);
+  await sleep(1200);
+  const tailPts = (await rawNb("Perf A4 400")).pages[0].strokes.at(-1).pts;
+  check("INK-02 predicted tail drawn while writing, not saved", tail.supported && tail.shown > 0 && tail.after === 0 && Math.max(...tailPts.filter((_, i) => i % 3 === 0)) < (260 + tail.left - gf.left) / gf.fit, JSON.stringify(tail));
+  // the overlay built frame by frame (each frame erases the last predicted tail) = the same stroke drawn in one frame
+  const seams = await evaluate(`(async () => { const c = document.querySelector("canvas"), o = document.querySelector("canvas.live"), r = c.getBoundingClientRect();
+    const pts = Array.from({ length: 40 }, (_, i) => [250 + i * 9, 300 + 60 * Math.sin(i / 4), 0.2 + (i % 5) / 8]);
+    const ev = (t, id, [x, y, p], extra = {}) => new PointerEvent(t, { pointerId: id, pointerType: "pen", isPrimary: true, bubbles: true, clientX: r.left + x, clientY: r.top + y, pressure: p, buttons: 1, ...extra });
+    const raf = () => new Promise((ok) => requestAnimationFrame(() => ok())), snap = () => o.getContext("2d").getImageData(0, 0, o.width, o.height).data;
+    c.dispatchEvent(ev("pointerdown", 77, pts[0])); await raf();
+    for (const q of pts.slice(1)) { c.dispatchEvent(ev("pointermove", 77, q, { predictedEvents: [ev("pointermove", 77, [q[0] + 30, q[1] - 25, 0])] })); await raf(); }
+    c.dispatchEvent(ev("pointermove", 77, pts.at(-1))); await raf(); // no prediction: the end stops on the last sample
+    const a = snap(); c.dispatchEvent(ev("pointercancel", 77, pts.at(-1))); await raf();
+    c.dispatchEvent(ev("pointerdown", 78, pts[0])); c.dispatchEvent(ev("pointermove", 78, pts.at(-1), { coalescedEvents: pts.slice(1).map((q) => ev("pointermove", 78, q)) })); await raf();
+    const b = snap(); c.dispatchEvent(ev("pointerup", 78, pts.at(-1), { pressure: 0, buttons: 0 })); await raf();
+    let ink = 0, edge = 0, bad = 0; for (let i = 3; i < a.length; i += 4) { ink += a[i] > 0; edge += Math.abs(a[i] - b[i]) > 16;
+      bad += (a[i] >= 200 && b[i] <= 20) || (b[i] >= 200 && a[i] <= 20); } return { ink, edge, bad }; })()`);
+  // bad = ink on one side only (a gap, or a predicted tail left behind); edge = soft edge pixels, which differ a little
+  // where a segment was redrawn under the clip of an erased tail
+  check("INK-02 live ink built frame by frame (predicted tails erased) = drawn at once", seams.ink > 1000 && seams.bad === 0 && seams.edge < seams.ink * 0.1, JSON.stringify(seams));
+  check("INK-02 Pencil pressure 0 mid-stroke keeps the last pressure (no blob)", light.filter((_, i) => i % 3 === 2).every((v) => v === 0.2), JSON.stringify(light));
+  await back();
+
+  // INK-03 colours on screen (both layers composited) while writing = after pen-up (Tester on #43: the live layer
+  // multiplied blue pen ink to black on a dark PDF area, and a live highlighter covered the ink it should go under)
+  // one CSS pixel of a full screenshot (both layers composited) → [r, g, b]; decoded by the page itself.
+  // Not a clip screenshot: that makes Chrome resize the view, which refits the page and clears the canvases
+  const screenPx = async (x, y) => {
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    return evaluate(`new Promise((res) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+      const g = c.getContext("2d"); g.drawImage(i, 0, 0); const k = i.width / innerWidth; res([...g.getImageData(Math.floor(${x} * k), Math.floor(${y} * k), 1, 1).data].slice(0, 3)); };
+      i.src = "data:image/png;base64,${data}"; })`);
+  };
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
+  const penDrag = async (at, pts, mid, between = async () => {}) => { // pen down, move through pts, read mid while the pen is still down, then pen up
+    const pb = { button: "left", pointerType: "pen", clickCount: 1 };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(pts[0]), ...pb, buttons: 1, force: 1 });
+    for (const p of pts.slice(1)) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(p), ...pb, buttons: 1, force: 1 });
+    await sleep(150);
+    await between();
+    const during = await Promise.all(mid.map((p) => screenPx(at(p).x, at(p).y)));
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at(pts.at(-1)), ...pb, buttons: 0, force: 0 });
+    await sleep(150);
+    return { during, after: await Promise.all(mid.map((p) => screenPx(at(p).x, at(p).y))) };
+  };
+  await openNb("Ink colours PDF");
+  await bgLoaded(1123, 632);
+  const gq = await geoPage(1123, 632), atq = ([x, y]) => ({ x: gq.left + x * gq.fit, y: gq.top + y * gq.fit });
+  const darkUnder = await screenPx(atq([561, 142]).x, atq([561, 142]).y);
+  await click("สีน้ำเงิน");
+  const pdfPen = await penDrag(atq, range(30, (t) => [450 + t * 220, 142]), [[561, 142]]);
+  check("INK-03 PDF: blue pen over a dark area is blue while writing and after pen-up",
+    darkUnder.every((v) => v < 60) && near(pdfPen.during[0], [59, 91, 219]) && near(pdfPen.after[0], [59, 91, 219]), JSON.stringify({ darkUnder, ...pdfPen }));
+  await back();
+  await openNb("Ink colours A4");
+  await settled();
+  const g3 = await geo(), at3 = ([x, y]) => ({ x: g3.left + x * g3.fit, y: g3.top + y * g3.fit });
+  await click("ไฮไลต์");
+  // across the blue pen line at x=400: on the line (pen stays on top) and beside it (highlighter only);
+  // a resize while the pen is down (it clears the canvases) must not lose the live highlighter
+  const hl = await penDrag(at3, range(30, (t) => [250 + t * 300, 300]), [[400, 300], [330, 300]], async () => { await size(1180, 821); await size(1180, 820); await settled(); });
+  check("INK-03 A4: a highlighter dragged over pen ink stays under it while dragging (= after pen-up), also after a resize",
+    near(hl.during[0], hl.after[0]) && near(hl.during[0], [59, 91, 219]) && near(hl.during[1], hl.after[1]) && !near(hl.after[1], [255, 255, 255]), JSON.stringify(hl));
+  await back();
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
   results.push("ERROR " + e.message);
