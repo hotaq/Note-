@@ -1251,11 +1251,12 @@ try {
     await send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: tp }); await send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }); await sleep(400); };
   for (const x of [300, 340, 380]) await tap(at3([x, 600]).x, at3([x, 600]).y); // three quick taps, double-tap timing included
   const cancelled = await evaluate(`(() => { const e = new TouchEvent("touchstart", { cancelable: true, bubbles: true }); document.querySelector("canvas").dispatchEvent(e); return e.defaultPrevented; })()`);
+  const tapClickCount = await evaluate("window.__clicks"); // before the pen stroke: CDP sends the pen as a mouse, which clicks
   const beforeTap = await strokes();
   await click("ปากกา");
   await pen([[300, 650, 0.5], [360, 660, 0.5]], g3);
   check("INK-04 canvas touches are cancelled: no synthetic click from a tap, pen still draws",
-    tapClicks && (await evaluate("window.__clicks")) === 0 && cancelled && (await strokes()) === beforeTap + 1, `(clicks ${await evaluate("window.__clicks")}, touchstart cancelled ${cancelled})`);
+    tapClicks && tapClickCount === 0 && cancelled && (await strokes()) === beforeTap + 1, `(clicks from 3 taps ${tapClickCount}, touchstart cancelled ${cancelled})`);
   await back();
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {
