@@ -1447,6 +1447,18 @@ try {
   const visits = [];
   for (let i = 0; i < 3; i++) { await openNb("Scroll slides"); await settled(); visits.push((await ds()).current); await back(); }
   check("AC-SCR-07 slides: reopening without scrolling keeps page 2", visits.join() === "2,2,2", visits.join());
+  // Tester on #46: deleting the last page right after jumping to it left the app blank (the jump still pointed at it)
+  await openNb("Scroll slides");
+  await settled();
+  await goTo(5);
+  await evaluate(`document.querySelector('.tb-right [aria-label^="รายการหน้า"]').click()`); await sleep(100);
+  await click("ลบหน้า 5"); await sleep(150);
+  await evaluate("document.querySelector('dialog .destructive-btn').click()"); await sleep(300);
+  await click("ปิด").catch(() => {});
+  check("AC-SCR-12 delete the last page after jumping to it: editor still there, on page 4 / 4",
+    (await evaluate("!!document.querySelector('.stage canvas')")) && (await ds()).current === 4 && (await evaluate("document.querySelector('.dock .ghost-btn')?.textContent")) === "4 / 4",
+    JSON.stringify(await evaluate("({ canvas: !!document.querySelector('.stage canvas'), dock: document.querySelector('.dock .ghost-btn')?.textContent })")));
+  await back();
   // AC-SCR-09: 100 pages: only the visible pages are drawn while scrolling through, p95 render ≤ 8 ms
   await openNb("Scroll 100");
   await settled();

@@ -327,6 +327,16 @@ try {
     check("delete disabled at 1 page", await disabled("ลบหน้า 1"));
   });
 
+  await section("AC-SCR-07 deleting the selected last slide keeps the remaining page open", async () => {
+    const pages = Array.from({ length: 2 }, () => ({ bg: "blank", w: 1123, h: 632, strokes: [] }));
+    await dbPut([[`nb:${NB}`, mkNb(NB, "สมุด QA", null, { pages })]]);
+    await size(820, 1180); await reload(); await goTo(2);
+    await click("รายการหน้า 2/2", 350); await click("ลบหน้า 2");
+    await clickSel("document.querySelector('.destructive-btn')", 650);
+    const current = await js("document.querySelector('.dock .ghost-btn')?.textContent");
+    check("deleting slide 2 of 2 keeps slide 1 open", current === "1 / 1", `page indicator=${current}`);
+  }, wipe);
+
   await section("AC-SCR-07 reopening short landscape pages keeps the reading page", async () => {
     const slides = Array.from({ length: 8 }, () => ({ bg: "blank", w: 1123, h: 632, strokes: [] }));
     await dbPut([[`nb:${NB}`, mkNb(NB, "สมุด QA", null, { current: 1, pages: slides })]]);

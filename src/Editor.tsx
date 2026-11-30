@@ -259,7 +259,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     // the next page, and reopening would then move one page further every time (Tester on #46)
     const at = `${v.oy}:${s}:${v.h}`, pin = pinned.current;
     if (pin && !pin.at) pin.at = at;
-    if (pin && pin.at !== at) pinned.current = null;
+    if (pin && (pin.at !== at || pin.i >= nb.pages.length)) pinned.current = null; // moved, or its page was deleted (Tester on #46)
     const now = pinned.current ? pinned.current.i : ink.pageAt(L, (v.h / 2 - v.oy) / s);
     setCurrent(now);
     const vis = L.flatMap((r, i) => (v.oy + r.top * s < v.h && v.oy + (r.top + r.h) * s > 0 ? [i] : []));
@@ -649,7 +649,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
       run: () => {
         endInk();
         ink.dropPage(hist.current, nb.pages.splice(nb.current, 1)[0]); // the next page moves up into its place
-        nb.current = Math.min(nb.current, nb.pages.length - 1);
+        scrollTo(Math.min(nb.current, nb.pages.length - 1)); // the next page (or the new last one) takes its place at the top
         changed(true);
       },
     });
