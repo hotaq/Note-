@@ -331,14 +331,15 @@ export default function App() {
   };
   // Quick Create (AC-QCR-01..03): filtered subject, auto title, last paper; stored before the editor opens
   const quickCreate = async () => {
-    if (creating.current) return;
+    // an editor already opened by an earlier tap (React hasn't drawn it yet): this tap is late, not a new notebook (BUG-39)
+    if (creating.current || openNow.current !== null) return;
     creating.current = true;
     const subject = subjects.find((s) => s.id === filter) ?? null; // "all" / "none" (ทั่วไป) → no subject
     const title = ink.autoTitle(subject?.name ?? null, notebooks.map((n) => n.title));
     const created = ink.newNotebook(crypto.randomUUID(), title, subject?.id ?? null, ink.parseBg(localStorage.getItem(ink.LAST_BG_KEY)));
     await persist([[db.nbKey(created.id), created]], [], () => {
       notebooks.push(created);
-      if (openNow.current === null) setOpenId(created.id); // the user opened another notebook meanwhile: stay there (#11)
+      if (openNow.current === null) setOpenId((openNow.current = created.id)); // the user opened another notebook meanwhile: stay there (#11)
     });
     creating.current = false;
   };
