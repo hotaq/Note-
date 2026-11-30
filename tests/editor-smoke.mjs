@@ -1084,6 +1084,9 @@ try {
   const slides = await rawNb("Lecture Slides 16x9");
   await putNb({ v: 1, id: "perf-a4", title: "Perf A4 400", subjectId: null, updatedAt: Date.now(), current: 0, pages: [{ bg: "grid", strokes: lines(400, 794, 1123) }] });
   await putNb({ ...slides, id: "perf-pdf", title: "Perf PDF 400", current: 0, pages: [{ ...slides.pages[0], strokes: lines(400, 1123, 632) }] });
+  await putNb({ ...slides, id: "ink-pdf", title: "Ink colours PDF", current: 0, pages: [{ ...slides.pages[0], strokes: [] }] });
+  await putNb({ v: 1, id: "ink-a4", title: "Ink colours A4", subjectId: null, updatedAt: Date.now(), current: 0,
+    pages: [{ bg: "blank", strokes: [{ tool: "pen", color: "blue", size: 6, pts: [400, 150, 1, 400, 450, 1] }] }] });
   await reload();
   // a pen stroke is added to the page layer on its own: the page must look the same as a full repaint, and the overlay is empty again
   // (before the meter below: reading pixels every frame moves Chrome's canvas to another rasterizer)
@@ -1198,6 +1201,48 @@ try {
   // where a segment was redrawn under the clip of an erased tail
   check("INK-02 live ink built frame by frame (predicted tails erased) = drawn at once", seams.ink > 1000 && seams.bad === 0 && seams.edge < seams.ink * 0.1, JSON.stringify(seams));
   check("INK-02 Pencil pressure 0 mid-stroke keeps the last pressure (no blob)", light.filter((_, i) => i % 3 === 2).every((v) => v === 0.2), JSON.stringify(light));
+  await back();
+
+  // INK-03 colours on screen (both layers composited) while writing = after pen-up (Tester on #43: the live layer
+  // multiplied blue pen ink to black on a dark PDF area, and a live highlighter covered the ink it should go under)
+  // one CSS pixel of a full screenshot (both layers composited) → [r, g, b]; decoded by the page itself.
+  // Not a clip screenshot: that makes Chrome resize the view, which refits the page and clears the canvases
+  const screenPx = async (x, y) => {
+    const { data } = await send("Page.captureScreenshot", { format: "png" });
+    return evaluate(`new Promise((res) => { const i = new Image(); i.onload = () => { const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+      const g = c.getContext("2d"); g.drawImage(i, 0, 0); const k = i.width / innerWidth; res([...g.getImageData(Math.floor(${x} * k), Math.floor(${y} * k), 1, 1).data].slice(0, 3)); };
+      i.src = "data:image/png;base64,${data}"; })`);
+  };
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 12);
+  const penDrag = async (at, pts, mid, between = async () => {}) => { // pen down, move through pts, read mid while the pen is still down, then pen up
+    const pb = { button: "left", pointerType: "pen", clickCount: 1 };
+    await send("Input.dispatchMouseEvent", { type: "mousePressed", ...at(pts[0]), ...pb, buttons: 1, force: 1 });
+    for (const p of pts.slice(1)) await send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at(p), ...pb, buttons: 1, force: 1 });
+    await sleep(150);
+    await between();
+    const during = await Promise.all(mid.map((p) => screenPx(at(p).x, at(p).y)));
+    await send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at(pts.at(-1)), ...pb, buttons: 0, force: 0 });
+    await sleep(150);
+    return { during, after: await Promise.all(mid.map((p) => screenPx(at(p).x, at(p).y))) };
+  };
+  await openNb("Ink colours PDF");
+  await bgLoaded(1123, 632);
+  const gq = await geoPage(1123, 632), atq = ([x, y]) => ({ x: gq.left + x * gq.fit, y: gq.top + y * gq.fit });
+  const darkUnder = await screenPx(atq([561, 142]).x, atq([561, 142]).y);
+  await click("สีน้ำเงิน");
+  const pdfPen = await penDrag(atq, range(30, (t) => [450 + t * 220, 142]), [[561, 142]]);
+  check("INK-03 PDF: blue pen over a dark area is blue while writing and after pen-up",
+    darkUnder.every((v) => v < 60) && near(pdfPen.during[0], [59, 91, 219]) && near(pdfPen.after[0], [59, 91, 219]), JSON.stringify({ darkUnder, ...pdfPen }));
+  await back();
+  await openNb("Ink colours A4");
+  await settled();
+  const g3 = await geo(), at3 = ([x, y]) => ({ x: g3.left + x * g3.fit, y: g3.top + y * g3.fit });
+  await click("ไฮไลต์");
+  // across the blue pen line at x=400: on the line (pen stays on top) and beside it (highlighter only);
+  // a resize while the pen is down (it clears the canvases) must not lose the live highlighter
+  const hl = await penDrag(at3, range(30, (t) => [250 + t * 300, 300]), [[400, 300], [330, 300]], async () => { await size(1180, 821); await size(1180, 820); await settled(); });
+  check("INK-03 A4: a highlighter dragged over pen ink stays under it while dragging (= after pen-up), also after a resize",
+    near(hl.during[0], hl.after[0]) && near(hl.during[0], [59, 91, 219]) && near(hl.during[1], hl.after[1]) && !near(hl.after[1], [255, 255, 255]), JSON.stringify(hl));
   await back();
   await evaluate("localStorage.removeItem('cedt-notes:theme')");
 } catch (e) {

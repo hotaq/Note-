@@ -184,6 +184,8 @@ export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; wid
 // report 62.6 / 83.4 / 104.3 / 125.1 px (radius in ~10.4 pt steps), so the old 80 px cut-off dropped most fingers
 // and a pinch never got its second finger (the simulator reports every finger as 40 px)
 const PALM_PX = 150;
+// the live highlighter on a PDF page blends as the page draws it (multiply); pen ink is drawn as is
+const LIVE_HL_ON_PDF: CSSProperties = { mixBlendMode: "multiply" };
 
 type Pop = null | "size" | `size:${Tool}` | "paper" | "more";
 type Ask = { text: string; ok: string; run: () => void };
@@ -283,7 +285,16 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     }
     toView(g);
     const pred = predicted.current, ic = inkCss(p, css);
-    if (live?.tool === "hl") drawStroke(g, pred.length ? { ...live, pts: live.pts.concat(pred) } : live, ic); // one path: redrawn whole
+    if (live?.tool === "hl") {
+      const h = pred.length ? { ...live, pts: live.pts.concat(pred) } : live;
+      drawStroke(g, h, ic); // one path: redrawn whole
+      // on the page the pens lie above the highlighter: cut them out of it, so the page's ink shows through unchanged
+      const xs = h.pts.filter((_, j) => j % 3 === 0), ys = h.pts.filter((_, j) => j % 3 === 1), r = h.size / 2 + 2;
+      const box = [Math.min(...xs) - r, Math.min(...ys) - r, Math.max(...xs) + r, Math.max(...ys) + r];
+      g.globalCompositeOperation = "destination-out";
+      for (const k of p.strokes) if (k.tool === "pen") drawStroke(g, k, ic, 1, undefined, box);
+      g.globalCompositeOperation = "source-over";
+    }
     else if (live?.pts.length) {
       // The iPad shows ~60 frames/s while the Pencil moves 240/s, so the end of the line is drawn through the predicted
       // points (getPredictedEvents). Each frame that end is erased (box) and the final segments under it put back.
@@ -588,7 +599,8 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
         k.width = Math.round(width * DPR);
         k.height = Math.round(height * DPR);
       }
-      painted.current.view = ""; // setting a size clears a canvas, even the same size
+      painted.current.view = ""; // setting a size clears a canvas, even the same size…
+      shown.current.live = null; // …so a stroke being written is drawn again whole
       fitView(); // rotation/resize: refit; strokes stay in paper units
     });
     ro.observe(c.parentElement!);
@@ -758,7 +770,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
           <canvas ref={canvas} aria-label={`หน้ากระดาษ ${nb.current + 1}`}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
             onPointerLeave={() => { if (cur.current.id === null && cur.current.eraser) { cur.current.eraser = null; draw(); } }} />
-          <canvas ref={overlay} className="live" aria-hidden="true" style={page.pdf ? { mixBlendMode: "multiply" } : undefined} />
+          <canvas ref={overlay} className="live" aria-hidden="true" style={page.pdf && tool === "hl" ? LIVE_HL_ON_PDF : undefined} />
         </div>
         <div className="dock" role="navigation" aria-label="ควบคุมหน้าและซูม">
           <span className="pencil-tag only-land"><Icon name="pencil" />{fingerDraw ? "นิ้ว + Pencil" : "Pencil"}</span>
