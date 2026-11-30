@@ -183,6 +183,8 @@ export function Thumb({ page, ver, width = 120 }: { page: Page; ver: string; wid
 // Contact width (px) above which a touch counts as a palm. Measured on an iPad Pro 11" (M1, iPadOS 26): fingertips
 // report 62.6 / 83.4 / 104.3 / 125.1 px (radius in ~10.4 pt steps), so the old 80 px cut-off dropped most fingers
 // and a pinch never got its second finger (the simulator reports every finger as 40 px)
+const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend"] as const;
+const ownTouch = (e: TouchEvent) => e.cancelable && e.preventDefault();
 const PALM_PX = 150;
 // the live highlighter on a PDF page blends as the page draws it (multiply); pen ink is drawn as is
 const LIVE_HL_ON_PDF: CSSProperties = { mixBlendMode: "multiply" };
@@ -619,6 +621,10 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     };
     const hide = () => document.visibilityState === "hidden" && hideNow();
     c.addEventListener("wheel", wheel, { passive: false });
+    // iPad (device log): WebKit took short Pencil strokes for taps (a synthetic click after pen-up) and then waited
+    // for a double tap; a stroke started in that window never reached the page (no pointerdown at all). Touches on
+    // the canvas are ours: cancelling them stops WebKit's tap / double-tap handling. Pointer events still come.
+    for (const t of TOUCH_EVENTS) c.addEventListener(t, ownTouch, { passive: false });
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
     document.addEventListener("visibilitychange", hide);
@@ -626,6 +632,7 @@ export default function Editor({ nb, theme, toggleTheme, save: persist, stash, o
     return () => {
       ro.disconnect();
       c.removeEventListener("wheel", wheel);
+      for (const t of TOUCH_EVENTS) c.removeEventListener(t, ownTouch);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       document.removeEventListener("visibilitychange", hide);
