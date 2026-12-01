@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="th"><head><meta charset="utf-8"><title>CEDT Notes — เทียบหลายความกว้าง</title>
+<!-- ?w=320&h=700&a=<query>&b=<query>&la=<label>&lb=<label> : วาง mockup.html สองจอที่ความกว้างจริงเทียบกัน (Chrome ย่อหน้าต่างต่ำกว่า ~500px ไม่ได้) -->
+<style>
+body { margin:0; padding:20px; display:flex; gap:24px; font:600 14px -apple-system,"Noto Sans Thai",sans-serif; background:#e9ebf0; color:#14151a; }
+figure { margin:0; display:flex; flex-direction:column; gap:8px; }
+iframe { border:1px solid #c7cbd4; border-radius:14px; background:#fff; }
+</style></head><body>
+<script>
+const q = new URLSearchParams(location.search), w = q.get("w") || 320, h = q.get("h") || 700;
+for (const k of ["a","b"]) if (q.get(k)) document.body.insertAdjacentHTML("beforeend",
+  `<figure><figcaption>${q.get("l"+k) || ""}</figcaption><iframe src="mockup.html?${q.get(k)}" width="${w}" height="${h}" title="${q.get("l"+k) || k}"></iframe></figure>`);
+</script></body></html>
