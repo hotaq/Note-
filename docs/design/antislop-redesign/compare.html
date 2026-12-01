@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>CEDT Notes · ภาพเทียบก่อน/หลัง</title>
+<!-- ?dir=a-ledger|b-highlighter|c-nib&mode=compare|states|narrow|final|narrowdark  · ทุกจอคือ iframe 820×1180 ของ mockup จริง ย่อครึ่งหนึ่ง -->
+<style>
+body { margin: 0; padding: 18px 20px; font: 600 15px -apple-system, "Noto Sans Thai", sans-serif; background: #d9d9d4; color: #16171a; }
+h1 { font-size: 17px; margin: 0 0 12px; }
+.row { display: flex; gap: 16px; margin-bottom: 14px; }
+figure { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+figcaption { font-size: 13px; }
+.f { width: 410px; height: 590px; overflow: hidden; border: 1px solid #9a9a94; background: #fff; }
+.f iframe { width: 820px; height: 1180px; border: 0; transform: scale(.5); transform-origin: 0 0; }
+</style>
+</head>
+<body>
+<script>
+const q = new URLSearchParams(location.search), dir = q.get("dir") || "a-ledger", mode = q.get("mode") || "compare";
+const name = { "a-ledger": "A Ledger", "b-highlighter": "B Highlighter", "c-nib": "C Nib", "final-c-nib-a-shelf": "แบบสุดท้าย C Nib + ชั้นสมุด A" }[dir];
+const fig = (src, cap) => `<figure><figcaption>${cap}</figcaption><div class="f"><iframe src="${src}" title="${cap}"></iframe></div></figure>`;
+let html;
+if (mode === "final") html = `<h1>รอบแรก → C Nib → แบบสุดท้าย (C + ชั้นสมุด A) · iPad แนวตั้ง 820×1180</h1>
+  <div class="row">${fig("mockup.html?screen=library", "รอบแรก · คลังสมุด")}${fig("c-nib/index.html?screen=library", "C Nib · คลังสมุด")}${fig("final-c-nib-a-shelf/index.html?screen=library", "แบบสุดท้าย · คลังสมุด")}</div>
+  <div class="row">${fig("mockup.html?screen=editor", "รอบแรก · หน้าเขียน")}${fig("c-nib/index.html?screen=editor", "C Nib · หน้าเขียน")}${fig("final-c-nib-a-shelf/index.html?screen=editor", "แบบสุดท้าย · หน้าเขียน")}</div>`;
+else if (mode === "narrowdark") html = `<h1>แบบสุดท้าย ที่ 375px (Split View 1/3, Slide Over) ธีมมืด</h1><div class="row">${["", "&screen=editor"].map((x, i) => `<figure><figcaption>${i ? "หน้าเขียน" : "คลังสมุด"}</figcaption><iframe src="final-c-nib-a-shelf/index.html?theme=dark${x}" width="375" height="720" style="border:1px solid #9a9a94"></iframe></figure>`).join("")}</div>`;
+else if (mode === "narrow") html = `<h1>ที่ความกว้าง 375px (Split View 1/3, Slide Over): A / B / C</h1><div class="row">${["a-ledger","b-highlighter","c-nib"].map((d) => `<figure><figcaption>${d} · คลัง</figcaption><iframe src="${d}/index.html" width="375" height="640" style="border:1px solid #9a9a94"></iframe></figure><figure><figcaption>${d} · หน้าเขียน</figcaption><iframe src="${d}/index.html?screen=editor" width="375" height="640" style="border:1px solid #9a9a94"></iframe></figure>`).join("")}</div>`;
+else if (mode === "states") html = `<h1>${name}: สถานะว่าง / กำลังโหลด / เปิดไม่ได้ / หน้า PDF + บันทึกไม่สำเร็จ</h1><div class="row">
+  ${fig(`${dir}/index.html?state=empty`, "คลังว่าง")}${fig(`${dir}/index.html?state=loading`, "กำลังโหลด")}
+  ${fig(`${dir}/index.html?state=error&theme=dark`, "เปิดไม่ได้ (ธีมมืด)")}${fig(`${dir}/index.html?screen=editor&state=error`, "หน้า PDF โหลดไม่ได้ + บันทึกไม่สำเร็จ")}</div>`;
+else html = `<h1>ก่อน (รอบแรก PR #49) เทียบกับหลัง: ${name} · iPad แนวตั้ง 820×1180</h1>
+  <div class="row">${fig("mockup.html?screen=library", "ก่อน · คลังสมุด")}${fig("mockup.html?screen=editor", "ก่อน · หน้าเขียน")}
+  ${fig(`${dir}/index.html?screen=library`, `หลัง ${name} · คลังสมุด`)}${fig(`${dir}/index.html?screen=editor`, `หลัง ${name} · หน้าเขียน`)}</div>`;
+document.body.innerHTML = html;
+</script>
+</body>
+</html>

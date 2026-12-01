@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CEDT Notes — mockup antislop redesign</title>
+<!--
+  Mockup ที่ปรับตามความกว้างจริง (ไม่ใช่ภาพนิ่ง): เปิดที่ขนาดหน้าต่างต่าง ๆ แล้ว layout จะเปลี่ยนเอง
+  ?screen=library|editor  ?state=ok|empty|loading|error  ?theme=dark  ?p1=1 (ข้อเสนอ P1)  ?p2=1 (ข้อเสนอ P2)
+  สเปก: spec.md ในโฟลเดอร์เดียวกัน
+-->
+<style>
+:root {
+  --color-accent:#3b5bdb; --color-accent-soft:rgba(59,91,219,.10); --color-accent-contrast:#fff;
+  --cta-bg:#14151a; --cta-text:#fff;
+  --color-danger-text:#c92a2a; --color-danger-bg:#c92a2a; --color-on-danger:#fff; --color-danger-soft:rgba(224,49,49,.11);
+  --color-success-text:#1e7b34;
+  --bg-app:#f7f8fa; --bg-sidebar:#f1f2f5; --bg-surface:#fff; --bg-elevated:rgba(255,255,255,.86);
+  --bg-capsule:#f3f4f7; --bg-hover:#eaecf0; --bg-backdrop:#eeeff3; --paper:#fff;
+  --text-primary:#14151a; --text-secondary:#5c6270; --text-tertiary:#656b79;
+  --border-subtle:rgba(20,21,26,.07); --border-control:#808797;
+  --grid:#eceff4; --rule:#e2e8f0;
+  --shadow-sm:0 1px 2px rgba(20,21,26,.05); --shadow-md:0 4px 16px rgba(15,23,42,.08);
+  --sheet:0 6px 18px rgba(20,21,26,.06),0 1px 2px rgba(20,21,26,.04);
+  --ink:#181a20; --ink-red:#e03131; --ink-blue:#3b5bdb; --hl:#ffe066;
+  --safe-top:env(safe-area-inset-top,0px); --safe-bottom:env(safe-area-inset-bottom,0px);
+  --safe-left:env(safe-area-inset-left,0px); --safe-right:env(safe-area-inset-right,0px);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Thai","Noto Sans Thai",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+}
+[data-theme=dark] {
+  --color-accent:#748ffc; --color-accent-soft:rgba(116,143,252,.16); --color-accent-contrast:#0f1116;
+  --cta-bg:#f1f3f7; --cta-text:#0f1116;
+  --color-danger-text:#ff8787; --color-danger-bg:#ff8787; --color-on-danger:#0f1116; --color-danger-soft:rgba(255,135,135,.16);
+  --color-success-text:#4ade80;
+  --bg-app:#0f1116; --bg-sidebar:#14171f; --bg-surface:#191c25; --bg-elevated:rgba(21,24,32,.88);
+  --bg-capsule:#1e222e; --bg-hover:#252a38; --bg-backdrop:#0c0e13; --paper:#171a21;
+  --text-primary:#f1f3f7; --text-secondary:#98a0b2; --text-tertiary:#858da0;
+  --border-subtle:rgba(255,255,255,.08); --border-control:#6f778a;
+  --grid:#212530; --rule:#252a38;
+  --shadow-sm:0 1px 2px rgba(0,0,0,.35); --shadow-md:0 6px 22px rgba(0,0,0,.48); --sheet:0 8px 24px rgba(0,0,0,.42);
+  --ink:#eef1f6; --ink-red:#ff8787; --ink-blue:#748ffc;
+}
+* { box-sizing:border-box; margin:0; padding:0; }
+html,body,#app { height:100%; }
+body { font:500 14px/1.45 var(--font); color:var(--text-primary); background:var(--bg-app); overflow:hidden; }
+button { font:inherit; color:inherit; background:none; border:0; cursor:pointer; }
+button:disabled { cursor:not-allowed; }
+svg { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+:focus-visible { outline:2px solid var(--color-accent); outline-offset:2px; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.btn { min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 8px; border-radius:12px; color:var(--text-secondary); font-weight:600; }
+.btn:active { background:var(--bg-hover); }
+@media (hover:hover) { .btn:hover { background:var(--bg-hover); color:var(--text-primary); } }
+.btn:disabled { color:var(--text-tertiary); opacity:.6; }
+.cta { min-height:44px; padding:0 18px; border-radius:999px; background:var(--cta-bg); color:var(--cta-text); display:inline-flex; align-items:center; gap:6px; font-weight:600; white-space:nowrap; }
+.outline { min-height:44px; padding:0 14px; border-radius:999px; border:1.5px solid var(--border-control); background:var(--bg-surface); display:inline-flex; align-items:center; gap:6px; font-weight:600; white-space:nowrap; }
+.dot { width:8px; height:8px; border-radius:50%; flex:none; display:inline-block; }
+.status-text { display:flex; align-items:center; gap:6px; }
+@media (prefers-reduced-motion:no-preference) {
+  .btn,.cta,.outline,.chip,.card { transition:background .14s, transform .14s; }
+  .btn:active,.cta:active { transform:scale(.97); }
+}
+
+/* ===================== LIBRARY ===================== */
+.library { height:100%; display:flex; }
+.sidebar { width:236px; flex:none; display:none; flex-direction:column; gap:16px; padding:calc(20px + var(--safe-top)) 12px calc(12px + var(--safe-bottom)) calc(12px + var(--safe-left)); background:var(--bg-sidebar); border-right:1px solid var(--border-subtle); }
+.brand { display:flex; align-items:center; gap:10px; font:700 18px var(--font); padding:0 8px; }
+.brand img { width:34px; height:34px; border-radius:9px; box-shadow:0 0 0 1px var(--border-subtle); }
+.side-label, .section-label { color:var(--text-tertiary); font-size:12px; font-weight:600; letter-spacing:.02em; }
+.side-label { padding:0 12px 6px; }
+.side-list { display:flex; flex-direction:column; gap:4px; }
+.side-item { min-height:44px; display:flex; align-items:center; gap:12px; padding:0 12px; border-radius:12px; color:var(--text-secondary); font-size:15px; text-align:left; }
+.side-item .name { flex:1; }
+.side-item .count { color:var(--text-tertiary); font-size:12px; font-family:var(--mono); }
+.side-item[aria-current=true] { background:var(--bg-surface); color:var(--text-primary); font-weight:600; box-shadow:inset 3px 0 0 var(--color-accent), var(--shadow-sm); }
+.side-foot { margin-top:auto; padding-top:8px; border-top:1px solid var(--border-subtle); display:flex; align-items:center; justify-content:space-between; color:var(--text-tertiary); font-size:12px; padding-left:8px; }
+.main { flex:1; min-width:0; display:flex; flex-direction:column; overflow-y:auto; }
+.main > * { flex-shrink:0; }
+.lib-top { position:sticky; top:0; z-index:5; display:flex; align-items:center; gap:12px; min-height:calc(56px + var(--safe-top)); padding:var(--safe-top) calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left)); background:var(--bg-elevated); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); }
+.lib-top .brand { padding:0; }
+.lib-top h1 { flex:1; min-width:0; font:700 22px var(--font); display:none; align-items:baseline; gap:10px; }
+.lib-top h1 small { color:var(--text-tertiary); font-size:14px; font-weight:500; }
+.lib-top .spacer { flex:1; }
+.actions { display:flex; gap:8px; }
+.chips { display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding:4px 16px 10px; background:var(--bg-elevated); border-bottom:1px solid var(--border-subtle); position:sticky; top:calc(56px + var(--safe-top)); z-index:4; scroll-padding-inline:16px; }
+.chip { flex:none; min-height:44px; padding:0 16px; border-radius:999px; border:1px solid var(--border-subtle); background:var(--bg-surface); display:inline-flex; align-items:center; gap:8px; white-space:nowrap; }
+.chip[aria-current=true] { background:var(--cta-bg); color:var(--cta-text); border-color:transparent; font-weight:600; }
+.chip.add { border:1.5px dashed var(--border-control); background:none; color:var(--text-secondary); }
+.section-label { padding:20px 16px 12px; }
+.continue { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); gap:12px; padding:0 16px; }
+.c-card { display:flex; align-items:center; gap:14px; min-height:88px; padding:12px 14px 12px 12px; background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:16px; box-shadow:var(--shadow-sm); text-align:left; min-width:0; }
+.mini { width:52px; height:66px; flex:none; border-radius:6px; border:1px solid var(--border-subtle); background:var(--paper) repeating-linear-gradient(transparent 0 9px, var(--rule) 9px 10px); }
+.c-text { flex:1; min-width:0; display:flex; flex-direction:column; gap:3px; }
+.c-text strong { font-size:15px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.meta { color:var(--text-secondary); font-size:12px; display:flex; align-items:center; gap:6px; min-width:0; }
+.meta.time { color:var(--text-tertiary); }
+.page-tag { flex:none; padding:4px 10px; border-radius:999px; background:var(--color-accent-soft); color:var(--color-accent); font:600 12px var(--mono); }
+.grid { list-style:none; display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:20px 16px; padding:0 calc(16px + var(--safe-right)) calc(24px + var(--safe-bottom)) calc(16px + var(--safe-left)); }
+.card { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.cover { position:relative; aspect-ratio:1/1.28; border-radius:12px; background:var(--paper); box-shadow:var(--sheet); overflow:hidden; display:block; width:100%; }
+.cover.lined { background:var(--paper) repeating-linear-gradient(transparent 0 15px, var(--rule) 15px 16px); }
+.cover.grid-paper { background-color:var(--paper); background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px); background-size:16px 16px; }
+.cover.slide { background:var(--bg-hover); display:grid; place-items:center; }
+.cover.slide i { width:84%; aspect-ratio:16/9; background:var(--paper); border-radius:3px; box-shadow:var(--shadow-sm); }
+.cover .scribble { position:absolute; left:14%; top:22%; width:62%; height:30%; }
+.cover .scribble path { stroke:var(--ink); stroke-width:1.4; }
+.count-tag { position:absolute; right:8px; bottom:8px; padding:3px 9px; border-radius:999px; background:var(--bg-surface); border:1px solid var(--border-subtle); color:var(--text-secondary); font:600 12px var(--font); }
+.count-tag.pdf { background:var(--color-accent); color:var(--color-accent-contrast); border-color:transparent; }
+.card-meta { display:flex; gap:2px; align-items:flex-start; }
+.card-text { flex:1; min-width:0; padding-top:2px; }
+.card-text h3 { font-size:15px; font-weight:600; line-height:1.25; margin-bottom:3px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.card-meta .btn { margin:-4px -6px 0 0; }
+
+/* states */
+.state { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:14px; padding:32px 24px calc(48px + var(--safe-bottom)); }
+.state h2 { font-size:20px; }
+.state p { color:var(--text-secondary); font-size:15px; max-width:380px; }
+.state .icon { width:72px; height:72px; border-radius:20px; display:grid; place-items:center; background:var(--bg-surface); color:var(--text-secondary); box-shadow:var(--shadow-sm); }
+.state .icon svg { width:34px; height:34px; }
+.state .icon.err { background:var(--color-danger-soft); color:var(--color-danger-text); box-shadow:none; }
+.state .row { display:flex; flex-wrap:wrap; justify-content:center; gap:10px; }
+.err-detail { font:12px var(--mono); color:var(--text-secondary); background:var(--bg-surface); border:1px solid var(--border-subtle); border-radius:8px; padding:8px 12px; max-width:min(420px,100%); overflow-wrap:anywhere; }
+.skel { background:var(--bg-hover); border-radius:12px; }
+.loading-line { display:flex; align-items:center; gap:10px; padding:20px 16px 12px; color:var(--text-secondary); font-size:14px; }
+.spinner { width:18px; height:18px; border-radius:50%; border:2.5px solid var(--border-control); border-top-color:var(--color-accent); }
+@media (prefers-reduced-motion:no-preference) { .spinner { animation:spin 1s linear infinite; } }
+@keyframes spin { to { transform:rotate(1turn); } }
+
+/* library states by width (content breakpoints, see spec §2) */
+@media (min-width:900px) {
+  .sidebar { display:flex; }
+  .lib-top { min-height:calc(72px + var(--safe-top)); padding-left:32px; padding-right:calc(32px + var(--safe-right)); }
+  .lib-top > .brand, .chips { display:none; }
+  .lib-top h1 { display:flex; }
+  .section-label { padding:20px 32px 12px; }
+  .continue { padding:0 32px; }
+  .grid { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:24px 22px; padding:0 calc(32px + var(--safe-right)) 32px 32px; }
+  .loading-line { padding:20px 32px 12px; }
+}
+@media (max-width:519.98px) {
+  .lib-top .brand span { display:none; }          /* โลโก้ยังอยู่ ชื่อแอปซ่อน ให้ปุ่มมีที่ */
+  .outline .lbl-long { display:none; }
+  .continue { grid-template-columns:1fr; }
+  .grid { grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:18px 12px; }
+}
+@media (min-width:520px) { .outline .lbl-short { display:none; } }
+
+/* ===================== EDITOR ===================== */
+.editor { height:100%; display:flex; flex-direction:column; background:var(--bg-backdrop); }
+.topbar { z-index:10; display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"left right" "tools tools";
+  padding:var(--safe-top) calc(10px + var(--safe-right)) 6px calc(6px + var(--safe-left));
+  background:var(--bg-elevated); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border-bottom:1px solid var(--border-subtle); }
+.tb-left { grid-area:left; display:flex; align-items:center; gap:2px; min-width:0; height:50px; }
+.tb-right { grid-area:right; display:flex; align-items:center; gap:2px; }
+.title { min-width:0; height:44px; padding:0 6px; font-size:15px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:left; border-radius:10px; }
+.saved { color:var(--color-success-text); display:inline-flex; }
+.saved svg { width:16px; height:16px; stroke-width:2.4; }
+.save-err { min-height:44px; padding:0 12px; border-radius:999px; background:var(--color-danger-bg); color:var(--color-on-danger); font-weight:600; font-size:13px; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; flex:none; }
+.save-err svg { width:16px; height:16px; stroke-width:2.2; }
+.capsule { grid-area:tools; justify-self:center; display:flex; align-items:center; gap:2px; padding:2px 4px; height:50px; background:var(--bg-capsule); border:1px solid var(--border-subtle); border-radius:999px; }
+.sep { width:1px; height:24px; background:var(--border-subtle); margin:0 3px; }
+.tool { position:relative; width:44px; height:44px; display:grid; place-items:center; border-radius:12px; color:var(--text-secondary); }
+.tool[aria-pressed=true] { background:var(--color-accent-soft); color:var(--color-accent); }
+[data-theme=dark] .tool[aria-pressed=true] { background:rgba(116,143,252,.18); } /* AC-TBR-07: เฉพาะแถบเครื่องเขียน */
+.p1 .tool[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--color-accent); }
+.tool .inkbar { position:absolute; left:13px; right:13px; bottom:7px; height:3px; border-radius:2px; }
+.tool.pen svg, .tool.hl svg { margin-top:-5px; }
+.color-btn { width:44px; height:44px; display:grid; place-items:center; position:relative; border-radius:12px; }
+.color-btn i { width:26px; height:26px; border-radius:50%; background:var(--ink); box-shadow:0 0 0 1.5px var(--border-control); }
+.color-btn b { position:absolute; right:4px; bottom:4px; width:15px; height:15px; border-radius:50%; background:var(--bg-surface); box-shadow:0 0 0 1px var(--border-subtle); display:grid; place-items:center; }
+.color-btn b svg { width:10px; height:10px; stroke-width:2.4; color:var(--text-secondary); }
+.undo-top { display:none; }
+.viewport { position:relative; flex:1; min-height:0; overflow:hidden; }
+.pages { position:absolute; inset:0 0 calc(76px + var(--safe-bottom)); overflow:hidden; display:flex; flex-direction:column; align-items:center; gap:24px; padding:16px 16px 0; }
+.page { flex:none; width:min(100% - 0px, 860px); aspect-ratio:794/1123; background-color:var(--paper); background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px); background-size:28px 28px; box-shadow:var(--sheet); border-radius:2px; position:relative; }
+.pages.scrolled .page:first-child { margin-top:-80%; } /* ภาพสถานะ: เลื่อนให้เห็นหน้า 2 */
+.page.slide { aspect-ratio:16/9; background:var(--paper); }
+.page svg.ink { position:absolute; inset:0; width:100%; height:100%; }
+.page-state { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-start; padding-top:64px !important; gap:10px; color:var(--text-secondary); font-size:15px; text-align:center; padding:16px; }
+.page-state.err { color:var(--color-danger-text); background:var(--color-danger-soft); }
+.page-state.err p { color:var(--text-secondary); font-size:13px; }
+.dock { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(12px + var(--safe-bottom)); z-index:8; height:52px; padding:0 6px; display:flex; align-items:center; gap:2px; white-space:nowrap; background:var(--bg-elevated); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px); border:1px solid var(--border-subtle); border-radius:999px; box-shadow:var(--shadow-md); }
+.dock .btn { color:var(--text-primary); }
+.dock .mono { font:600 13px var(--mono); }
+.pencil { display:inline-flex; align-items:center; gap:6px; padding:0 8px 0 10px; color:var(--text-tertiary); font-size:13px; }
+.pencil svg { width:15px; height:15px; color:var(--color-accent); }
+.toast { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(76px + var(--safe-bottom)); z-index:9; padding:12px 18px; border-radius:999px; background:var(--cta-bg); color:var(--cta-text); white-space:nowrap; display:flex; gap:8px; align-items:center; }
+
+@media (min-width:900px) {
+  .topbar { grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); grid-template-areas:"left tools right"; padding-bottom:0; min-height:calc(58px + var(--safe-top)); align-items:center; }
+  .tb-left { height:58px; }
+  .tb-right { justify-content:flex-end; }
+  .page { width:min(100% - 48px, 860px); }
+}
+@media (max-width:479.98px) { .sep { display:none; } .capsule { justify-self:stretch; justify-content:space-between; } }
+@media (max-width:519.98px) { .pencil .lbl { display:none; } .export-top { display:none; } }
+/* P2 (ข้อเสนอ): ต่ำกว่า 360px ปุ่มย้อนกลับ/ทำซ้ำขึ้นไปแถวบน แถบเครื่องเขียนเหลือ 5 ปุ่ม */
+@media (max-width:359.98px) {
+  .p2 .undo-top { display:inline-flex; }
+  .p2 .capsule .undo-cap { display:none; }
+  .p2 .tb-left .title { padding:0 2px; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-hl" viewBox="0 0 24 24"><path d="M9 15l-2 5h6l-1-3"/><path d="M8 14l8-10 4 3-7 10z"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4.5 15.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8L11 19H8z"/><path d="M9 11l4.5 4.5"/></symbol>
+  <symbol id="i-size" viewBox="0 0 24 24"><path d="M6 6.5h12" stroke-width="1"/><path d="M6 12h12" stroke-width="2.6"/><path d="M6 18h12" stroke-width="5" stroke-linecap="butt"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M6 11H5v9h14v-9h-1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M12 11v6M9.5 14.5L12 17l2.5-2.5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L9 19l-5 1 1-5z"/></symbol>
+</svg>
+<div id="app"></div>
+<script>
+const q = new URLSearchParams(location.search);
+const screen = q.get("screen") || "library", state = q.get("state") || "ok";
+if (q.get("theme") === "dark") document.documentElement.dataset.theme = "dark";
+const ic = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const logo = "../../../src-tauri/icons/icon.png"; // ไอคอน Nib C ที่ merge แล้ว (PR #45)
+const subjects = [["ทั้งหมด",6,null],["Math II",2,"#3b5bdb"],["Signals & Systems",2,"#e8590c"],["Discrete Math",1,"#099268"],["ทั่วไป",1,"#495057"]];
+const books = [
+  ["Week 05: Double Integrals & Polar","Math II","#3b5bdb","แก้ไข 10 นาทีที่แล้ว","grid-paper",3],
+  ["Lecture 7 — Fourier Series","Signals & Systems","#e8590c","แก้ไขเมื่อวาน","slide",24,true],
+  ["โจทย์ทบทวน Midterm — Partial Derivatives","Math II","#3b5bdb","แก้ไข 2 วันก่อน","lined",5],
+  ["Graph Theory สรุป","Discrete Math","#099268","แก้ไข 28 พ.ย.","grid-paper",2],
+  ["Lab 3: Sampling","Signals & Systems","#e8590c","แก้ไข 27 พ.ย.","lined",4],
+  ["สมุดจดทั่วไป","ทั่วไป","#495057","แก้ไข 20 พ.ย.","lined",1],
+];
+const scrib = `<svg class="scribble" viewBox="0 0 100 50" aria-hidden="true"><path d="M2 10q8-8 16 0t16 0 16 0 16 0"/><path d="M2 26q8-8 16 0t16 0 16 0"/><path d="M2 42h40"/></svg>`;
+
+function library() {
+  if (state === "empty") subjects.forEach((x) => (x[1] = 0));
+  const side = subjects.map(([n,c,col],i)=>`<button class="side-item" ${i===0?'aria-current="true"':""}>${col?`<i class="dot" style="background:${col}"></i>`:ic("book")}<span class="name">${n}</span><span class="count">${c}<span class="sr"> เล่ม</span></span></button>`).join("");
+  const chips = subjects.map(([n,c,col],i)=>`<button class="chip" ${i===0?'aria-current="true"':""}>${col?`<i class="dot" style="background:${col}"></i>`:""}${n} (${c})</button>`).join("") + `<button class="chip add">${ic("plus")}วิชา</button>`;
+  const empty = state === "empty";
+  let body;
+  if (state === "loading") body = `
+    <div class="loading-line" role="status"><span class="spinner" aria-hidden="true"></span>กำลังเปิดคลังสมุด…</div>
+    <ul class="grid" aria-hidden="true">${Array.from({length:6},()=>`<li class="card"><div class="skel" style="aspect-ratio:1/1.28"></div><div class="skel" style="height:14px;width:80%"></div><div class="skel" style="height:12px;width:50%"></div></li>`).join("")}</ul>`;
+  else if (state === "error") body = `
+    <div class="state" role="alert">
+      <div class="icon err">${ic("alert")}</div>
+      <h2>เปิดคลังสมุดไม่ได้</h2>
+      <p>แอปอ่านที่เก็บข้อมูลในเครื่องไม่สำเร็จ กด “ลองใหม่” ก่อน ถ้ายังไม่ได้ให้ปิดแอปแล้วเปิดใหม่</p>
+      <code class="err-detail">IndexedDB: UnknownError — The operation failed for reasons unrelated to the database itself</code>
+      <div class="row"><button class="cta">${ic("retry")}ลองใหม่</button></div>
+    </div>`;
+  else if (empty) body = `
+    <div class="state">
+      <div class="icon">${ic("book")}</div>
+      <h2>ยังไม่มีสมุดโน้ต</h2>
+      <p>สร้างสมุดเปล่าเพื่อเริ่มจด หรือนำเข้าสไลด์ PDF แล้วเขียนทับได้เลย</p>
+      <div class="row"><button class="cta">${ic("plus")}สร้างสมุดเล่มแรก</button><button class="outline">${ic("pdf")}นำเข้า PDF</button></div>
+    </div>`;
+  else body = `
+    <h2 class="section-label">ทบทวนต่อล่าสุด</h2>
+    <div class="continue">${books.slice(0,2).map(b=>`<button class="c-card"><span class="mini"></span><span class="c-text"><strong>${b[0]}</strong><span class="meta"><i class="dot" style="background:${b[2]}"></i>${b[1]}</span><span class="meta time">${b[3]}</span></span><span class="page-tag">หน้า ${b[6]?7:2}/${b[5]}</span></button>`).join("")}</div>
+    <h2 class="section-label">สมุดทั้งหมด</h2>
+    <ul class="grid">${books.map(b=>`<li class="card"><button class="cover ${b[4]}" aria-label="เปิดสมุด ${b[0]}">${b[4]==="slide"?"<i></i>":scrib}<span class="count-tag ${b[6]?"pdf":""}">${b[6]?"PDF · ":""}${b[5]} หน้า</span></button><div class="card-meta"><div class="card-text"><h3>${b[0]}</h3><div class="meta"><i class="dot" style="background:${b[2]}"></i>${b[1]}</div><div class="meta time">${b[3]}</div></div><button class="btn" aria-label="เมนูสมุด ${b[0]}">${ic("more")}</button></div></li>`).join("")}</ul>`;
+  const actions = `<div class="actions"><button class="outline" aria-label="นำเข้า PDF">${ic("pdf")}<span class="lbl-long">นำเข้า PDF</span><span class="lbl-short">PDF</span></button><button class="cta">${ic("plus")}สมุดใหม่</button></div>`;
+  return `<div class="library">
+    <nav class="sidebar" aria-label="รายวิชา">
+      <div class="brand"><img src="${logo}" alt="">CEDT Notes</div>
+      ${state==="loading"||state==="error" ? "" : `<div><div class="side-label">รายวิชา</div><div class="side-list">${side}<button class="side-item" style="color:var(--text-secondary)">${ic("plus")}<span class="name">เพิ่มรายวิชา</span></button></div></div>`}
+      <div class="side-foot"><span>ธีม</span><button class="btn" aria-label="สลับเป็นธีมมืด">${ic("moon")}</button></div>
+    </nav>
+    <main class="main">
+      <header class="lib-top"><div class="brand"><img src="${logo}" alt=""><span>CEDT Notes</span></div><h1>${state==="loading"||state==="error" ? "คลังสมุด" : `ทั้งหมด <small>${subjects[0][1]} เล่ม</small>`}</h1><span class="spacer"></span>${state==="error"||state==="loading"?"":actions}</header>
+      ${state==="error"||state==="loading"?"":`<nav class="chips" aria-label="รายวิชา">${chips}</nav>`}
+      ${body}
+    </main></div>`;
+}
+
+function editor() {
+  const hl = q.get("p1") ? "p1" : "", p2 = q.get("p2") ? "p2" : "";
+  const st = state === "error" || state === "loading";
+  const inkSvg = `<svg class="ink" viewBox="0 0 794 1123" aria-hidden="true">
+      <path d="M90 150h330" stroke="${getComputedStyle(document.documentElement).getPropertyValue("--hl")}" stroke-width="22" stroke-opacity=".5"/>
+      <path d="M90 150q22-22 44 0t44 0 44 0 44 0 44 0 44 0 44 0" stroke="var(--ink)" stroke-width="2.4" fill="none"/>
+      <rect x="80" y="205" width="430" height="44" stroke="var(--ink-red)" stroke-width="2.4" fill="none"/>
+      <path d="M95 228q24-22 48 0t48 0 48 0 48 0 48 0 48 0 48 0" stroke="var(--ink)" stroke-width="2.4" fill="none"/>
+      <path d="M110 380v140M90 450h420" stroke="var(--ink)" stroke-width="2" fill="none"/>
+      <path d="M110 450q45-110 90 0t90 0 90 0 90 0" stroke="var(--ink-blue)" stroke-width="2.4" fill="none"/>
+      <path d="M90 620h260M90 660h200" stroke="var(--ink)" stroke-width="2.4"/></svg>`;
+  const page2 = state === "loading"
+    ? `<div class="page"><div class="page-state" role="status"><span class="spinner" aria-hidden="true"></span>กำลังโหลดหน้า 2…</div></div>`
+    : state === "error"
+    ? `<div class="page slide"><div class="page-state err" role="alert">${ic("alert")}<strong>โหลดหน้า 2 ของ PDF ไม่สำเร็จ</strong><p>เส้นที่เขียนไว้ยังอยู่ครบ แตะเพื่อลองโหลดสไลด์ใหม่</p><button class="outline" style="color:var(--text-primary)">${ic("retry")}ลองใหม่</button></div></div>`
+    : `<div class="page"></div>`;
+  return `<div class="editor ${hl} ${p2}">
+    <header class="topbar">
+      <div class="tb-left">
+        <button class="btn" aria-label="กลับไปคลังสมุด">${ic("back")}</button>
+        <button class="title" aria-label="ชื่อสมุด Week 05: Double Integrals & Polar — แตะเพื่อเปลี่ยนชื่อ">Week 05: Double Integrals &amp; Polar</button>
+        ${state==="error"
+          ? `<button class="save-err" role="alert">${ic("alert")}บันทึกไม่สำเร็จ · ลองใหม่</button>`
+          : `<span class="saved" role="status" title="บันทึกแล้ว">${ic("check")}<span class="sr">บันทึกแล้ว</span></span>`}
+      </div>
+      <div class="tb-right">
+        <button class="btn undo-top" aria-label="ย้อนกลับ">${ic("undo")}</button>
+        <button class="btn undo-top" aria-label="ทำซ้ำ" disabled>${ic("redo")}</button>
+        <button class="btn export-top" aria-label="ส่งออก PDF">${ic("share")}</button>
+        <button class="btn" aria-label="เพิ่มเติม">${ic("more")}</button>
+      </div>
+      <div class="capsule" role="toolbar" aria-label="เครื่องเขียน">
+        <button class="tool undo-cap" aria-label="ย้อนกลับ">${ic("undo")}</button>
+        <button class="tool undo-cap" aria-label="ทำซ้ำ" disabled style="opacity:.45">${ic("redo")}</button>
+        <span class="sep undo-cap" aria-hidden="true"></span>
+        <button class="tool pen" aria-pressed="true" aria-label="ปากกา">${ic("pen")}<i class="inkbar" style="background:var(--ink)"></i></button>
+        <button class="tool hl" aria-pressed="false" aria-label="ไฮไลต์">${ic("hl")}<i class="inkbar" style="background:#ffe066;box-shadow:0 0 0 1px var(--border-control)"></i></button>
+        <button class="tool" aria-pressed="false" aria-label="ยางลบ">${ic("eraser")}</button>
+        <span class="sep" aria-hidden="true"></span>
+        <button class="tool" aria-label="ขนาดเส้น 2.5 — เปิดตัวเลือกขนาด">${ic("size")}</button>
+        <button class="color-btn" aria-label="สีปากกา: ดำ — เปิดจานสี"><i></i><b>${ic("chev")}</b></button>
+      </div>
+    </header>
+    <div class="viewport">
+      <div class="pages${st ? " scrolled" : ""}" aria-label="หน้ากระดาษ เลื่อนต่อเนื่อง">
+        <div class="page">${inkSvg}</div>
+        ${page2}
+      </div>
+      ${state==="error" ? `<div class="toast" role="status">${ic("alert")}ยังไม่ได้บันทึก — แตะ “ลองใหม่” ที่แถบด้านบน</div>` : ""}
+      <nav class="dock" aria-label="หน้าและซูม">
+        <span class="pencil">${ic("pencil")}<span class="lbl">Pencil</span></span>
+        <button class="btn mono" aria-label="ซูม 100% — แตะเพื่อพอดีความกว้าง">100%</button>
+        <button class="btn mono" aria-label="หน้า ${st ? 2 : 1} จาก 12 — เปิดรายการหน้า">${st ? 2 : 1} / 12</button>
+        <button class="btn" aria-label="เพิ่มหน้า" style="color:var(--color-accent)">${ic("plus")}</button>
+      </nav>
+    </div></div>`;
+}
+document.getElementById("app").innerHTML = screen === "editor" ? editor() : library();
+</script>
+</body>
+</html>

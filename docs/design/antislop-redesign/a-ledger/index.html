@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CEDT Notes · ทิศทาง A Ledger (mockup)</title>
+<!-- ?screen=library|editor  ?state=ok|empty|loading|error  ?theme=dark · เหตุผลทุกข้ออยู่ใน DIRECTION.md -->
+<style>
+@font-face { font-family: Trirong; src: url(../fonts/Trirong-Regular.ttf); font-weight: 400; }
+@font-face { font-family: Trirong; src: url(../fonts/Trirong-SemiBold.ttf); font-weight: 600; }
+@font-face { font-family: Anuphan; src: url(../fonts/Anuphan-wght.ttf); font-weight: 100 700; }
+:root {
+  --desk: #ebe3d3; --sheet: #fbf8f1; --bar: #f5f0e5;
+  --ink: #1e2b4a; --ink-2: #4a5168; --ink-3: #5e5a52; --rule: #ddd3c0; --ctl: #8a8170;
+  --ribbon: #9a5b12; --on-ribbon: #fff; --prim: #1e2b4a; --on-prim: #fbf8f1;
+  --danger: #b3261e; --danger-soft: #f6e3dc; --ok: #2b6b3f;
+  --paper: #fffdf8; --paper-rule: #d8e0ec; --paper-margin: #e8b4ac;
+  --pen-ink: #1b1d22; --pen-red: #b3261e; --pen-blue: #2f4fb5; --hl: #ffd43b;
+  --serif: Trirong, "Noto Serif Thai", serif; --sans: Anuphan, "Noto Sans Thai", sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+}
+[data-theme=dark] {
+  --desk: #191815; --sheet: #24221e; --bar: #1f1d1a;
+  --ink: #f1ebde; --ink-2: #c4bcac; --ink-3: #a79f91; --rule: #38342d; --ctl: #7d7466;
+  --ribbon: #e0a24f; --on-ribbon: #191815; --prim: #f1ebde; --on-prim: #191815;
+  --danger: #ff8a80; --danger-soft: #3a2420; --ok: #7fd19a;
+  --paper: #22211e; --paper-rule: #34383f; --paper-margin: #5a3631;
+  --pen-ink: #f1ebde; --pen-red: #ff8a80; --pen-blue: #9db0ff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #app { height: 100%; }
+body { font: 400 15px/1.5 var(--sans); color: var(--ink); background: var(--desk); overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button:not(:disabled):active { filter: brightness(.9); }
+@media (hover: hover) { button:not(:disabled):hover { filter: brightness(.95); } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
+.ic circle { fill: currentColor; stroke: none; }
+:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sample-tag { position: fixed; left: 8px; bottom: calc(6px + var(--safe-b)); z-index: 50; font: 500 11px var(--sans); color: var(--ink-3); background: var(--sheet); border: 1px solid var(--rule); padding: 1px 6px; border-radius: 3px; }
+
+/* buttons: square-ish (radius 4) like a ruled form; the one primary action per screen is solid ink */
+.btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border-radius: 4px; color: var(--ink-2); font-weight: 500; }
+.btn:active { background: var(--rule); }
+@media (hover: hover) { .btn:hover { background: var(--rule); color: var(--ink); } }
+.prim { min-height: 44px; padding: 0 16px; border-radius: 4px; background: var(--prim); color: var(--on-prim); display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.prim:active { filter: brightness(1.25); }
+.line { min-height: 44px; padding: 0 14px; border-radius: 4px; border: 1.5px solid var(--ctl); display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; background: var(--sheet); }
+.line:active { background: var(--rule); }
+
+/* ribbon = identity motif: "where you left off". Used only on the continue notebook and the current page */
+.ribbon { width: 14px; height: 30px; background: var(--ribbon); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%); flex: none; }
+
+/* ============ LIBRARY ============ */
+.lib { height: 100%; display: flex; flex-direction: column; }
+.lib-head { display: flex; align-items: center; gap: 12px; padding: calc(10px + var(--safe-t)) 20px 8px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 600 21px var(--serif); margin-right: auto; }
+.brand img { width: 32px; height: 32px; border-radius: 7px; }
+.tabs { display: flex; gap: 4px; padding: 0 20px; overflow-x: auto; scrollbar-width: none; border-bottom: 1.5px solid var(--ctl); flex: none; }
+.tab { flex: none; min-height: 44px; padding: 0 16px; border: 1.5px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; display: flex; align-items: center; gap: 8px; color: var(--ink-2); margin-bottom: -1.5px; }
+.tab .sw { width: 10px; height: 10px; border-radius: 2px; }
+.tab[aria-current=true] { background: var(--sheet); border-color: var(--ctl); color: var(--ink); font-weight: 600; }
+.tab .n { font-variant-numeric: tabular-nums; color: var(--ink-3); font-size: 13px; }
+.shelf { flex: 1; min-height: 0; overflow-y: auto; background: var(--sheet); padding: 24px 20px calc(40px + var(--safe-b)); }
+.shelf > * { max-width: 1120px; margin-inline: auto; }
+.focal { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; padding-bottom: 28px; border-bottom: 1px solid var(--rule); margin-bottom: 22px; }
+.focal .cover { width: 150px; }
+.focal h2 { font: 600 27px/1.25 var(--serif); margin: 4px 0 6px; }
+.kicker { font-size: 13px; color: var(--ink-3); }
+.focal .where { display: flex; align-items: center; gap: 10px; margin: 10px 0 16px; color: var(--ink-2); }
+.focal .ribbon { height: 24px; width: 11px; }
+h3.sec { font: 600 18px var(--serif); margin-bottom: 14px; display: flex; align-items: baseline; gap: 10px; }
+h3.sec small { font: 400 13px var(--sans); color: var(--ink-3); }
+.grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 20px; }
+.book { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* a notebook drawn as a notebook: cloth cover in the subject colour, cream title label (content-driven, R-14) */
+.cover { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.3; border-radius: 3px 6px 6px 3px; background: color-mix(in srgb, var(--c) 58%, #4a3f30); box-shadow: inset 7px 0 0 rgba(0,0,0,.18), 0 1px 0 var(--rule), 0 6px 14px rgba(40,30,10,.10); text-align: left; }
+.cover .label { position: absolute; left: 14%; right: 9%; top: 16%; padding: 9px 10px 8px; background: var(--paper); border: 1px solid var(--rule); border-radius: 2px; color: var(--ink); }
+.cover .label b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font: 600 14px/1.3 var(--serif); }
+.cover .label span { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.cover.pdf { background: #d9cdb4; }
+[data-theme=dark] .cover.pdf { background: #4a4336; }
+.focal .ribbon-on-cover { position: absolute; right: 18%; top: -4px; }
+.meta { display: flex; align-items: flex-start; gap: 4px; }
+.meta div { flex: 1; min-width: 0; font-size: 13px; color: var(--ink-2); }
+.meta .when { color: var(--ink-3); }
+.meta .btn { margin: -6px -8px 0 0; }
+
+.state { max-width: 460px !important; margin: 10vh auto 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.state h2 { font: 600 24px var(--serif); }
+.state p { color: var(--ink-2); }
+.state .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.state .glyph { width: 96px; height: 124px; border: 1.5px dashed var(--ctl); border-radius: 3px 6px 6px 3px; display: grid; place-items: center; color: var(--ink-3); }
+.state.err .glyph { border-style: solid; border-color: var(--danger); color: var(--danger); }
+.state code { font: 13px var(--sans); color: var(--ink-3); }
+.loading { display: flex; align-items: center; gap: 10px; color: var(--ink-2); margin-bottom: 18px; }
+.ghost { aspect-ratio: 1 / 1.3; border-radius: 3px 6px 6px 3px; background: var(--rule); }
+
+@media (max-width: 519.98px) {
+  .brand span { display: none; }
+  .line .long { display: none; }
+  .focal { grid-template-columns: 96px 1fr; gap: 14px; }
+  .focal .cover { width: 96px; }
+  .focal .cover .label { display: none; }
+  .focal h2 { font-size: 21px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 22px 14px; }
+}
+@media (min-width: 520px) { .line .short { display: none; } }
+@media (min-width: 900px) {
+  .lib-head, .tabs { padding-inline: 40px; }
+  .shelf { padding: 32px 40px 48px; }
+  .focal .cover { width: 180px; }
+  .focal h2 { font-size: 32px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 30px 26px; }
+}
+
+/* ============ EDITOR ============ */
+.ed { height: 100%; display: flex; flex-direction: column; }
+.top { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "l r" "t t"; padding: var(--safe-t) 10px 8px 6px; background: var(--bar); border-bottom: 1.5px solid var(--rule); z-index: 5; }
+.tl { grid-area: l; display: flex; align-items: center; gap: 2px; min-width: 0; height: 50px; }
+.tr { grid-area: r; display: flex; align-items: center; gap: 2px; }
+.title { min-width: 0; height: 44px; padding: 0 8px; font: 600 17px var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 4px; }
+.saved { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-3); font-size: 13px; white-space: nowrap; }
+.saved .ic { width: 16px; height: 16px; color: var(--ok); stroke-width: 2.4; }
+.save-err { min-height: 44px; padding: 0 12px; border-radius: 4px; background: var(--danger); color: #fff; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+[data-theme=dark] .save-err { color: #191815; }
+.save-err .ic { width: 16px; height: 16px; }
+.tools { grid-area: t; justify-self: center; display: flex; align-items: center; gap: 3px; padding: 3px; background: var(--sheet); border: 1.5px solid var(--rule); border-radius: 8px; }
+.sep { width: 1.5px; height: 26px; background: var(--rule); margin: 0 4px; }
+.tool { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 6px; color: var(--ink-2); }
+.tool:disabled { color: var(--ctl); }
+.tool[aria-pressed=true] { background: var(--prim); color: var(--on-prim); }
+.tool .bar { position: absolute; left: 13px; right: 13px; bottom: 6px; height: 3px; border-radius: 1px; box-shadow: 0 0 0 1px var(--sheet); }
+.tool.pen .ic, .tool.hl .ic { margin-top: -6px; }
+.swatch { width: 44px; height: 44px; display: grid; place-items: center; position: relative; }
+.swatch i { width: 26px; height: 26px; border-radius: 50%; background: var(--pen-ink); box-shadow: 0 0 0 2px var(--sheet), 0 0 0 3.5px var(--ctl); }
+.swatch b { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 3px; background: var(--sheet); border: 1px solid var(--ctl); display: grid; place-items: center; }
+.swatch b .ic { width: 11px; height: 11px; stroke-width: 2.6; }
+.vp { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pages { position: absolute; inset: 0 0 calc(78px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 18px 16px 0; }
+.pages.scrolled .page:first-child { margin-top: -80%; }
+/* paper = content: the user's chosen template (ruled here); the shadow says "sheet on a desk" (R-12) */
+.page { flex: none; width: min(100%, 860px); aspect-ratio: 794 / 1123; position: relative; background-color: var(--paper); background-image: linear-gradient(90deg, transparent 72px, var(--paper-margin) 72px 73.5px, transparent 73.5px), repeating-linear-gradient(transparent 0 33px, var(--paper-rule) 33px 34px); background-position: 0 0, 0 96px; box-shadow: 0 1px 0 rgba(40,30,10,.08), 0 8px 22px rgba(40,30,10,.10); border-radius: 1px; }
+.page.slide { aspect-ratio: 16 / 9; background: var(--paper); }
+.page .ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pstate { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 20px 20px; text-align: center; color: var(--ink-2); }
+.pstate.err { background: var(--danger-soft); color: var(--danger); }
+.pstate.err p { color: var(--ink-2); }
+.dock { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(12px + var(--safe-b)); display: flex; align-items: center; gap: 2px; height: 54px; padding: 0 6px; background: var(--sheet); border: 1.5px solid var(--rule); border-radius: 8px; box-shadow: 0 6px 16px rgba(40,30,10,.12); white-space: nowrap; }
+.dock .btn { color: var(--ink); font-variant-numeric: tabular-nums; }
+.dock .pg { gap: 10px; }
+.dock .pg .ribbon { width: 10px; height: 20px; }
+.pencil { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--ink-3); font-size: 13px; }
+.pencil .ic { width: 15px; height: 15px; }
+.dsep { width: 1.5px; height: 24px; background: var(--rule); }
+.toast { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(80px + var(--safe-b)); padding: 11px 16px; border-radius: 6px; background: var(--prim); color: var(--on-prim); white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+@media (min-width: 900px) {
+  .top { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); grid-template-areas: "l t r"; align-items: center; padding-bottom: 0; min-height: calc(62px + var(--safe-t)); }
+  .tr { justify-content: flex-end; }
+  .page { width: min(100% - 48px, 860px); }
+}
+@media (max-width: 479.98px) { .sep { display: none; } .tools { justify-self: stretch; justify-content: space-between; } }
+@media (max-width: 519.98px) { .pencil .lbl, .hide-narrow, .saved .lbl { display: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="../shared.js"></script>
+<script>
+const { ic, state } = M;
+function cover(b, extra = "") {
+  const s = M.subjectOf(b);
+  return `<button class="cover ${b.pdf ? "pdf" : ""}" style="--c:${s.color}" aria-label="เปิดสมุด ${b.title}">${extra}
+    <span class="label"><b>${b.title}</b><span>${b.pdf ? "PDF · " : ""}${b.pages} หน้า</span></span></button>`;
+}
+function library() {
+  const all = M.books.length;
+  const tabs = [`<button class="tab" aria-current="true">ทั้งหมด <span class="n">${all}</span></button>`]
+    .concat(M.subjects.map((s) => `<button class="tab"><i class="sw" style="background:${s.color}"></i>${s.name} <span class="n">${M.books.filter((b) => b.subj === s.id).length}</span></button>`))
+    .concat(`<button class="tab">${ic("plus")}<span>วิชาใหม่</span></button>`).join("");
+  let body;
+  if (state === "loading") body = `<p class="loading" role="status">${ic("book")}${M.copy.loading}</p>
+    <ul class="grid" aria-hidden="true">${"<li class='ghost'></li>".repeat(6)}</ul>`;
+  else if (state === "error") body = `<div class="state err" role="alert"><div class="glyph">${ic("alert")}</div><h2>${M.copy.errorTitle}</h2><p>${M.copy.errorBody}</p><code>${M.copy.errorDetail}</code><div class="row"><button class="prim">${ic("retry")}ลองใหม่</button></div></div>`;
+  else if (!all) body = `<div class="state"><div class="glyph">${ic("plus")}</div><h2>${M.copy.emptyTitle}</h2><p>${M.copy.emptyBody}</p><div class="row"><button class="prim">${ic("plus")}สร้างสมุดเล่มแรก</button><button class="line">${ic("pdf")}นำเข้า PDF</button></div></div>`;
+  else {
+    const f = M.books[0], s = M.subjectOf(f);
+    body = `<section class="focal" aria-labelledby="cont">
+        <div style="position:relative">${cover(f, `<i class="ribbon ribbon-on-cover" aria-hidden="true"></i>`)}</div>
+        <div><p class="kicker">เปิดค้างไว้ · ${s.name}</p><h2 id="cont">${f.title}</h2>
+          <p class="where"><i class="ribbon" aria-hidden="true"></i>คั่นไว้ที่หน้า ${f.at} จาก ${f.pages} · ${f.when}</p>
+          <button class="prim">เปิดต่อที่หน้า ${f.at}</button></div></section>
+      <h3 class="sec">สมุดทั้งหมด <small>${all} เล่ม</small></h3>
+      <ul class="grid">${M.books.map((b) => `<li class="book">${cover(b)}<div class="meta"><div>${M.subjectOf(b).name}<br><span class="when">${b.when}</span></div><button class="btn" aria-label="เมนูสมุด ${b.title}">${ic("more")}</button></div></li>`).join("")}</ul>`;
+  }
+  const busy = state === "loading" || state === "error";
+  return `<div class="lib"><header class="lib-head"><div class="brand"><img src="../../../../src-tauri/icons/icon.png" alt="" width="32" height="32"><span>CEDT Notes</span></div>
+    ${busy ? "" : `<button class="line">${ic("pdf")}<span class="long">นำเข้า PDF</span><span class="short">PDF</span></button><button class="prim">${ic("plus")}สมุดใหม่</button>`}
+    <button class="btn" aria-label="สลับเป็นธีม${M.dark ? "สว่าง" : "มืด"}">${ic("moon")}</button></header>
+    ${busy ? "" : `<nav class="tabs" aria-label="รายวิชา">${tabs}</nav>`}
+    <main class="shelf"><h1 class="sr">คลังสมุด</h1>${body}</main></div>`;
+}
+function editor() {
+  const st = state === "error" || state === "loading";
+  const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+  const p2 = state === "loading" ? `<div class="page"><div class="pstate" role="status">${ic("book")}${M.copy.pageLoading}</div></div>`
+    : state === "error" ? `<div class="page slide"><div class="pstate err" role="alert">${ic("alert")}<strong>${M.copy.pageError}</strong><p>${M.copy.pageErrorBody}</p><button class="line" style="color:var(--ink)">${ic("retry")}ลองใหม่</button></div></div>`
+    : `<div class="page"></div>`;
+  return `<div class="ed"><header class="top">
+    <div class="tl"><button class="btn" aria-label="กลับไปคลังสมุด">${ic("back")}</button>
+      <button class="title" aria-label="ชื่อสมุด ${M.books[0].title}, กดเพื่อเปลี่ยนชื่อ">${M.books[0].title}</button>
+      ${state === "error" ? `<button class="save-err">${ic("alert")}${M.copy.saveError}</button>` : `<span class="saved" role="status">${ic("check")}<span class="lbl">บันทึกแล้ว</span></span>`}</div>
+    <div class="tr"><button class="btn hide-narrow" aria-label="ส่งออก PDF">${ic("share")}</button><button class="btn" aria-label="เมนูเพิ่มเติม">${ic("more")}</button></div>
+    <div class="tools" role="toolbar" aria-label="เครื่องเขียน">
+      <button class="tool" aria-label="ย้อนกลับ">${ic("undo")}</button><button class="tool" aria-label="ทำซ้ำ" disabled>${ic("redo")}</button><span class="sep"></span>
+      <button class="tool pen" aria-pressed="true" aria-label="ปากกา">${ic("pen")}<i class="bar" style="background:var(--pen-ink)"></i></button>
+      <button class="tool hl" aria-pressed="false" aria-label="ไฮไลต์">${ic("hl")}<i class="bar" style="background:var(--hl)"></i></button>
+      <button class="tool" aria-pressed="false" aria-label="ยางลบ">${ic("eraser")}</button><span class="sep"></span>
+      <button class="tool" aria-label="ขนาดเส้น 2.5, เปิดตัวเลือกขนาด">${ic("size")}</button>
+      <button class="swatch" aria-label="สีปากกา ดำ, เปิดจานสี"><i></i><b>${ic("chev")}</b></button></div></header>
+    <main class="vp"><h1 class="sr">${M.books[0].title}</h1><div class="pages ${st ? "scrolled" : ""}" aria-label="หน้ากระดาษ เลื่อนต่อเนื่อง">
+      <div class="page">${M.ink(v("--pen-ink"), v("--pen-red"), v("--pen-blue"), v("--hl"))}</div>${p2}</div>
+      ${state === "error" ? `<div class="toast" role="status">${ic("alert")}ยังไม่ได้บันทึก กด “ลองใหม่” ที่แถบด้านบน</div>` : ""}
+      <nav class="dock" aria-label="หน้าและซูม"><span class="pencil">${ic("pencil")}<span class="lbl">Pencil</span></span><span class="dsep"></span>
+        <button class="btn" aria-label="ซูม 100%, กดเพื่อพอดีความกว้าง">100%</button>
+        <button class="btn pg" aria-label="หน้า ${st ? 2 : 1} จาก 12, เปิดรายการหน้า"><i class="ribbon" aria-hidden="true"></i>${st ? 2 : 1} / 12</button>
+        <span class="dsep"></span><button class="btn" aria-label="เพิ่มหน้า">${ic("plus")}</button></nav></main></div>`;
+}
+document.getElementById("app").innerHTML = (M.screen === "editor" ? editor() : library()) + M.sampleTag();
+</script>
+</body>
+</html>
