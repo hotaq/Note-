@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CEDT Notes · ทิศทาง C Nib (mockup)</title>
+<!-- ?screen=library|editor  ?state=ok|empty|loading|error  ?theme=dark · เหตุผลทุกข้ออยู่ใน DIRECTION.md -->
+<style>
+@font-face { font-family: "Plex Thai Looped"; src: url(../fonts/IBMPlexSansThaiLooped-Regular.ttf); font-weight: 400; }
+@font-face { font-family: "Plex Thai Looped"; src: url(../fonts/IBMPlexSansThaiLooped-Medium.ttf); font-weight: 500; }
+@font-face { font-family: "Plex Thai Looped"; src: url(../fonts/IBMPlexSansThaiLooped-SemiBold.ttf); font-weight: 600; }
+:root {
+  --bg: #f4f3ef; --surf: #fffefb; --t1: #232428; --t2: #505257; --t3: #5f6166; --rule: #dedcd5; --ctl: #85878c;
+  --graph: #232428; --on-graph: #fffefb; --nib: #3b5bdb; --on-nib: #fff;
+  --danger: #b3261e; --on-danger: #fff; --danger-soft: #f7e2de; --ok: #2b6b3f;
+  --paper: #fffefb; --grid: #e6e8ee;
+  --pen-ink: #232428; --pen-red: #b3261e; --pen-blue: #3b5bdb; --hl: #ffd43b;
+  --cut: 14px;
+  --font: "Plex Thai Looped", "Noto Sans Thai", sans-serif;
+  --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+}
+[data-theme=dark] {
+  --bg: #141518; --surf: #1d1e22; --t1: #eeede8; --t2: #bdbec2; --t3: #a1a2a7; --rule: #2f3035; --ctl: #74767d;
+  --graph: #eeede8; --on-graph: #141518; --nib: #8da2ff; --on-nib: #141518;
+  --danger: #ff8a80; --on-danger: #141518; --danger-soft: #3a2220; --ok: #7fd19a;
+  --paper: #1b1c20; --grid: #2a2c33;
+  --pen-ink: #eeede8; --pen-red: #ff8a80; --pen-blue: #8da2ff;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body, #app { height: 100%; }
+body { font: 400 15px/1.55 var(--font); color: var(--t1); background: var(--bg); overflow: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button:not(:disabled):active { filter: brightness(.9); }
+@media (hover: hover) { button:not(:disabled):hover { filter: brightness(.95); } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: square; stroke-linejoin: miter; }
+.ic circle { fill: currentColor; stroke: none; }
+:focus-visible { outline: 2px solid var(--nib); outline-offset: 2px; }
+/* identity motif: the nib cut. One corner chamfered at 45 degrees, the angle of the Nib C logo's pen.
+   Clip-path also clips outlines, so cut elements draw their focus ring inside. */
+.cut { clip-path: polygon(0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, 0 100%); }
+.cut:focus-visible { outline-offset: -5px; outline-color: var(--nib); }
+.nibmark { width: 9px; height: 12px; flex: none; background: var(--nib); clip-path: polygon(0 0, 100% 50%, 0 100%, 28% 50%); }
+.sample-tag { position: fixed; left: 8px; bottom: calc(6px + var(--safe-b)); z-index: 50; font-size: 11px; color: var(--t3); background: var(--surf); border: 1px solid var(--rule); padding: 1px 6px; }
+
+.btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; color: var(--t2); border-radius: 2px; }
+.btn:active { background: var(--rule); }
+@media (hover: hover) { .btn:hover { background: var(--rule); color: var(--t1); } }
+.prim { --cut: 10px; min-height: 44px; padding: 0 18px 0 16px; background: var(--graph); color: var(--on-graph); display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.prim:active { background: var(--t2); }
+.prim:focus-visible { outline-color: var(--surf); }
+.quiet { min-height: 44px; padding: 0 14px; border: 1.5px solid var(--ctl); display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; border-radius: 2px; }
+.quiet:active { background: var(--rule); }
+
+/* ============ LIBRARY: a table of contents + the pages themselves ============ */
+.lib { height: 100%; display: grid; grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; }
+.head { display: flex; align-items: center; gap: 10px; padding: calc(12px + var(--safe-t)) 20px 10px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 600; margin-right: auto; }
+.brand img { width: 30px; height: 30px; border-radius: 7px; }
+.toc { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 0 14px; border-bottom: 1px solid var(--rule); }
+.toc h2 { display: none; }
+.toc-item { flex: none; text-align: left; min-height: 44px; padding: 0 10px; display: flex; align-items: center; gap: 8px; color: var(--t2); }
+.toc-item .n { color: var(--t3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.toc-item[aria-current=true] { color: var(--t1); font-weight: 600; box-shadow: inset 0 -2px 0 var(--t1); }
+.toc-item .nibmark { display: none; }
+.main { overflow-y: auto; padding: 20px 20px calc(40px + var(--safe-b)); }
+.main h1 { font-size: 26px; font-weight: 600; line-height: 1.2; margin-bottom: 18px; display: flex; align-items: baseline; gap: 10px; }
+.main h1 small { font-size: 14px; font-weight: 400; color: var(--t3); }
+.cont { display: grid; grid-template-columns: 112px 1fr; gap: 18px; align-items: center; padding: 16px; background: var(--surf); border: 1.5px solid var(--t1); margin-bottom: 26px; }
+.cont .where { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--t2); margin-bottom: 4px; }
+.cont h2 { font-size: 21px; line-height: 1.3; font-weight: 600; margin-bottom: 12px; }
+.grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 18px; }
+.card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* the first page itself is the cover: real content, not a decorative pattern */
+.pg { position: relative; display: block; width: 100%; aspect-ratio: 1 / 1.414; background: var(--paper); border: 1px solid var(--rule); overflow: hidden; }
+.pg.grid-p { background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 12px 12px; }
+.pg.ruled { background-image: repeating-linear-gradient(transparent 0 11px, var(--grid) 11px 12px); }
+.pg.pdf { aspect-ratio: 1 / 1.414; background: var(--rule); }
+.pg.pdf::after { content: ""; position: absolute; left: 8%; right: 8%; top: 36%; aspect-ratio: 16 / 9; background: var(--paper); }
+.pg .ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+.card .t { display: flex; gap: 2px; align-items: flex-start; }
+.card .t div { flex: 1; min-width: 0; }
+.card b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; line-height: 1.35; }
+.card span { font-size: 13px; color: var(--t3); }
+.card .btn { margin: -8px -10px 0 0; }
+.state { max-width: 480px; margin: 8vh auto 0; display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center; }
+.state h2 { font-size: 22px; font-weight: 600; }
+.state p { color: var(--t2); }
+.state code { font: 13px var(--font); color: var(--t3); }
+.state .r { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.state .mark { width: 72px; aspect-ratio: 1 / 1.414; border: 1.5px dashed var(--ctl); display: grid; place-items: center; color: var(--t3); }
+.state.err .mark { border: 1.5px solid var(--danger); color: var(--danger); }
+.loading { display: flex; gap: 10px; align-items: center; color: var(--t2); margin-bottom: 16px; }
+.ghost { aspect-ratio: 1 / 1.414; background: var(--rule); }
+@media (min-width: 900px) {
+  .lib { grid-template-columns: 250px 1fr; grid-template-rows: auto 1fr; }
+  .head { grid-column: 1 / -1; padding-inline: 28px; border-bottom: 1px solid var(--rule); }
+  .toc { flex-direction: column; overflow: visible; padding: 22px 14px; border-bottom: 0; border-right: 1px solid var(--rule); }
+  .toc h2 { display: block; font-size: 13px; font-weight: 500; color: var(--t3); padding: 0 12px 8px; }
+  .toc-item { padding: 0 12px; }
+  .toc-item .nm { flex: 1; }
+  .toc-item[aria-current=true] { box-shadow: none; }
+  .toc-item[aria-current=true] .nibmark { display: block; margin-left: -10px; margin-right: 1px; }
+  .main { padding: 28px 36px 48px; }
+  .main h1 { font-size: 32px; }
+  .cont { grid-template-columns: 150px 1fr; max-width: 720px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; }
+}
+@media (max-width: 519.98px) { .brand span, .quiet .long { display: none; } .cont { grid-template-columns: 84px 1fr; } .grid { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); } }
+@media (min-width: 520px) { .quiet .short { display: none; } }
+
+/* ============ EDITOR ============ */
+.ed { height: 100%; display: flex; flex-direction: column; }
+.top { display: grid; grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "l r" "t t"; padding: var(--safe-t) 10px 6px 6px; background: var(--surf); border-bottom: 1px solid var(--rule); z-index: 5; }
+.tl { grid-area: l; display: flex; align-items: center; gap: 2px; min-width: 0; height: 50px; }
+.tr { grid-area: r; display: flex; align-items: center; gap: 2px; }
+.title { min-width: 0; height: 44px; padding: 0 6px; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saved { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--t3); white-space: nowrap; }
+.saved .ic { width: 16px; height: 16px; color: var(--ok); stroke-width: 2; }
+.save-err { --cut: 8px; min-height: 44px; padding: 0 12px; background: var(--danger); color: var(--on-danger); font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.save-err .ic { width: 16px; height: 16px; }
+.tools { grid-area: t; justify-self: center; display: flex; align-items: center; gap: 4px; }
+.sep { width: 1px; height: 26px; background: var(--rule); margin: 0 6px; }
+.tool { --cut: 9px; position: relative; width: 44px; height: 44px; display: grid; place-items: center; color: var(--t2); }
+.tool:disabled { color: var(--ctl); }
+.tool[aria-pressed=true] { background: var(--graph); color: var(--on-graph); }
+.tool .bar { position: absolute; left: 13px; right: 13px; bottom: 6px; height: 3px; box-shadow: 0 0 0 1px var(--surf); }
+.tool.pen .ic, .tool.hl .ic { margin-top: -6px; }
+.swatch { width: 44px; height: 44px; display: grid; place-items: center; position: relative; }
+.swatch i { width: 26px; height: 26px; border-radius: 50%; background: var(--pen-ink); box-shadow: 0 0 0 2px var(--surf), 0 0 0 3.5px var(--ctl); }
+.swatch b { position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; background: var(--surf); border: 1px solid var(--ctl); display: grid; place-items: center; }
+.swatch b .ic { width: 11px; height: 11px; stroke-width: 2.4; }
+.vp { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.pages { position: absolute; inset: 0 0 calc(78px + var(--safe-b)); display: flex; flex-direction: column; align-items: center; gap: 24px; padding: 18px 16px 0; }
+.pages.scrolled .page:first-child { margin-top: -80%; }
+/* the app's default template is grid paper: content the user can change, shown as the user would see it */
+.page { flex: none; width: min(100%, 860px); aspect-ratio: 794 / 1123; position: relative; background-color: var(--paper); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 28px 28px; border: 1px solid var(--rule); }
+.page.slide { aspect-ratio: 16 / 9; background: var(--paper); }
+.page .ink { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pstate { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 64px 20px 20px; text-align: center; color: var(--t2); }
+.pstate.err { background: var(--danger-soft); color: var(--danger); }
+.pstate.err p { color: var(--t2); }
+.dock { --cut: 12px; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(12px + var(--safe-b)); display: flex; align-items: center; gap: 2px; height: 54px; padding: 0 8px; background: var(--surf); border: 1.5px solid var(--t1); white-space: nowrap; }
+.dock .btn { color: var(--t1); font-variant-numeric: tabular-nums; }
+.dock .cur { gap: 8px; font-weight: 600; }
+.pencil { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--t3); font-size: 13px; }
+.pencil .ic { width: 15px; height: 15px; }
+.dsep { width: 1px; height: 24px; background: var(--rule); }
+.toast { --cut: 10px; position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(80px + var(--safe-b)); padding: 11px 16px; background: var(--graph); color: var(--on-graph); white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+@media (min-width: 900px) {
+  .top { grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); grid-template-areas: "l t r"; align-items: center; padding-bottom: 0; min-height: calc(60px + var(--safe-t)); }
+  .tr { justify-content: flex-end; }
+  .page { width: min(100% - 48px, 860px); }
+}
+@media (max-width: 479.98px) { .sep { display: none; } .tools { justify-self: stretch; justify-content: space-between; } }
+@media (max-width: 519.98px) { .pencil .lbl, .hide-narrow, .saved .lbl { display: none; } }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="../shared.js"></script>
+<script>
+const { ic, state } = M;
+const css = getComputedStyle(document.documentElement), v = (n) => css.getPropertyValue(n).trim();
+const ink = () => M.ink(v("--pen-ink"), v("--pen-red"), v("--pen-blue"), v("--hl"));
+// only the first notebook shows the sample handwriting; the rest show their paper template, so no fake repeated content
+const page = (b, i) => `<button class="pg cut ${b.pdf ? "pdf" : b.paper === "grid" ? "grid-p" : b.paper === "ruled" ? "ruled" : ""}" aria-label="เปิดสมุด ${b.title}">${!b.pdf && i === 0 ? ink() : ""}</button>`;
+function library() {
+  const all = M.books.length, busy = state === "loading" || state === "error";
+  const toc = `<h2>สารบัญวิชา</h2><button class="toc-item" aria-current="true"><i class="nibmark" aria-hidden="true"></i><span class="nm">ทุกวิชา</span><span class="n">${all}</span></button>`
+    + M.subjects.map((s) => `<button class="toc-item"><i class="nibmark" aria-hidden="true"></i><span class="nm">${s.name}</span><span class="n">${M.books.filter((b) => b.subj === s.id).length}</span></button>`).join("")
+    + `<button class="toc-item" style="color:var(--t3)">${ic("plus")}<span class="nm">วิชาใหม่</span></button>`;
+  let body;
+  if (state === "loading") body = `<p class="loading" role="status">${ic("book")}${M.copy.loading}</p><ul class="grid" aria-hidden="true">${"<li class='ghost'></li>".repeat(6)}</ul>`;
+  else if (state === "error") body = `<div class="state err" role="alert"><div class="mark">${ic("alert")}</div><h2>${M.copy.errorTitle}</h2><p>${M.copy.errorBody}</p><code>${M.copy.errorDetail}</code><button class="prim cut">${ic("retry")}ลองใหม่</button></div>`;
+  else if (!all) body = `<div class="state"><div class="mark">${ic("plus")}</div><h2>${M.copy.emptyTitle}</h2><p>${M.copy.emptyBody}</p><div class="r"><button class="prim cut">${ic("plus")}สร้างสมุดเล่มแรก</button><button class="quiet">${ic("pdf")}นำเข้า PDF</button></div></div>`;
+  else {
+    const f = M.books[0], s = M.subjectOf(f);
+    body = `<h1>ทุกวิชา <small>${all} เล่ม</small></h1>
+      <section class="cont" aria-labelledby="cont">${page(f, 0)}<div><p class="where"><i class="nibmark" aria-hidden="true"></i>ค้างไว้ที่หน้า ${f.at} จาก ${f.pages} · ${s.name}</p><h2 id="cont">${f.title}</h2><button class="prim cut">เปิดต่อที่หน้า ${f.at}</button></div></section>
+      <ul class="grid">${M.books.map((b, i) => `<li class="card">${page(b, i)}<div class="t"><div><b>${b.title}</b><span>${M.subjectOf(b).name} · ${b.pdf ? "PDF " : ""}${b.pages} หน้า</span></div><button class="btn" aria-label="เมนูสมุด ${b.title}">${ic("more")}</button></div></li>`).join("")}</ul>`;
+  }
+  return `<div class="lib"><header class="head"><div class="brand"><img src="../../../../src-tauri/icons/icon.png" alt="" width="30" height="30"><span>CEDT Notes</span></div>
+      ${busy ? "" : `<button class="quiet">${ic("pdf")}<span class="long">นำเข้า PDF</span><span class="short">PDF</span></button><button class="prim cut">${ic("plus")}สมุดใหม่</button>`}
+      <button class="btn" aria-label="สลับเป็นธีม${M.dark ? "สว่าง" : "มืด"}">${ic("moon")}</button></header>
+    ${busy ? "<div></div>" : `<nav class="toc" aria-label="รายวิชา">${toc}</nav>`}<main class="main">${busy || !M.books.length ? `<h1 class="sr">คลังสมุด</h1>` : ""}${body}</main></div>`;
+}
+function editor() {
+  const st = state === "error" || state === "loading";
+  const p2 = state === "loading" ? `<div class="page"><div class="pstate" role="status">${ic("book")}${M.copy.pageLoading}</div></div>`
+    : state === "error" ? `<div class="page slide"><div class="pstate err" role="alert">${ic("alert")}<strong>${M.copy.pageError}</strong><p>${M.copy.pageErrorBody}</p><button class="quiet" style="color:var(--t1)">${ic("retry")}ลองใหม่</button></div></div>`
+    : `<div class="page"></div>`;
+  return `<div class="ed"><header class="top">
+    <div class="tl"><button class="btn" aria-label="กลับไปคลังสมุด">${ic("back")}</button><button class="title" aria-label="ชื่อสมุด ${M.books[0].title}, กดเพื่อเปลี่ยนชื่อ">${M.books[0].title}</button>
+      ${state === "error" ? `<button class="save-err cut">${ic("alert")}${M.copy.saveError}</button>` : `<span class="saved" role="status">${ic("check")}<span class="lbl">บันทึกแล้ว</span></span>`}</div>
+    <div class="tr"><button class="btn hide-narrow" aria-label="ส่งออก PDF">${ic("share")}</button><button class="btn" aria-label="เมนูเพิ่มเติม">${ic("more")}</button></div>
+    <div class="tools" role="toolbar" aria-label="เครื่องเขียน">
+      <button class="tool" aria-label="ย้อนกลับ">${ic("undo")}</button><button class="tool" aria-label="ทำซ้ำ" disabled>${ic("redo")}</button><span class="sep"></span>
+      <button class="tool pen cut" aria-pressed="true" aria-label="ปากกา">${ic("pen")}<i class="bar" style="background:var(--pen-ink)"></i></button>
+      <button class="tool hl cut" aria-pressed="false" aria-label="ไฮไลต์">${ic("hl")}<i class="bar" style="background:var(--hl)"></i></button>
+      <button class="tool cut" aria-pressed="false" aria-label="ยางลบ">${ic("eraser")}</button><span class="sep"></span>
+      <button class="tool" aria-label="ขนาดเส้น 2.5, เปิดตัวเลือกขนาด">${ic("size")}</button>
+      <button class="swatch" aria-label="สีปากกา ดำ, เปิดจานสี"><i></i><b>${ic("chev")}</b></button></div></header>
+    <main class="vp"><h1 class="sr">${M.books[0].title}</h1><div class="pages ${st ? "scrolled" : ""}" aria-label="หน้ากระดาษ เลื่อนต่อเนื่อง"><div class="page">${ink()}</div>${p2}</div>
+      ${state === "error" ? `<div class="toast cut" role="status">${ic("alert")}ยังไม่ได้บันทึก กด “ลองใหม่” ที่แถบด้านบน</div>` : ""}
+      <nav class="dock" aria-label="หน้าและซูม"><span class="pencil">${ic("pencil")}<span class="lbl">Pencil</span></span><span class="dsep"></span>
+        <button class="btn" aria-label="ซูม 100%, กดเพื่อพอดีความกว้าง">100%</button>
+        <button class="btn cur" aria-label="หน้า ${st ? 2 : 1} จาก 12, เปิดรายการหน้า"><i class="nibmark" aria-hidden="true"></i>${st ? 2 : 1} / 12</button>
+        <span class="dsep"></span><button class="btn" aria-label="เพิ่มหน้า">${ic("plus")}</button></nav></main></div>`;
+}
+document.getElementById("app").innerHTML = (M.screen === "editor" ? editor() : library()) + M.sampleTag();
+</script>
+</body>
+</html>
