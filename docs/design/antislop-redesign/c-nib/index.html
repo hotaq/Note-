@@ -50,6 +50,9 @@ button:not(:disabled):active { filter: brightness(.9); }
 .prim { --cut: 10px; min-height: 44px; padding: 0 18px 0 16px; background: var(--graph); color: var(--on-graph); display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
 .prim:active { background: var(--t2); }
 .prim:focus-visible { outline-color: var(--surf); }
+/* filled cut controls draw the ring inside, on the fill: blue on graphite is only 2.74 / 2.05:1, so use the fill's text colour */
+.tool[aria-pressed=true]:focus-visible { outline-color: var(--on-graph); }
+.save-err:focus-visible { outline-color: var(--on-danger); }
 .quiet { min-height: 44px; padding: 0 14px; border: 1.5px solid var(--ctl); display: inline-flex; align-items: center; gap: 8px; font-weight: 500; white-space: nowrap; border-radius: 2px; }
 .quiet:active { background: var(--rule); }
 

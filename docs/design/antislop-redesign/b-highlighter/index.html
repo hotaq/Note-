@@ -37,6 +37,8 @@ button:not(:disabled):active { filter: brightness(.9); }
 .ic { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: butt; stroke-linejoin: miter; }
 .ic circle { fill: currentColor; stroke: none; }
 :focus-visible { outline: 3px solid var(--t1); outline-offset: 2px; }
+/* on the charcoal blocks a charcoal ring would vanish (1.00:1): use the highlighter yellow (12.57 / 10.47:1) */
+.tools :focus-visible, .dock :focus-visible, .cont :focus-visible { outline-color: var(--mark); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .sample-tag { position: fixed; left: 8px; bottom: calc(6px + var(--safe-b)); z-index: 50; font-size: 11px; color: var(--t3); background: var(--surf); border: 1px solid var(--rule); padding: 1px 6px; border-radius: 2px; }
 
@@ -44,7 +46,8 @@ button:not(:disabled):active { filter: brightness(.9); }
 .hl { position: relative; z-index: 0; white-space: nowrap; }
 .hl::before { content: ""; position: absolute; z-index: -1; left: -.18em; right: -.22em; top: .18em; bottom: .02em; background: var(--mark); transform: skewX(-8deg) rotate(-.6deg); clip-path: polygon(0 8%, 100% 0, 97% 52%, 100% 100%, 2% 94%); transform-origin: left; }
 @media (prefers-reduced-motion: no-preference) { .hl::before { animation: swipe .22s ease-out both; } }
-@keyframes swipe { from { transform: skewX(-8deg) scaleX(0); } }
+/* the swipe never starts empty: the text on it is charcoal, so an empty swipe on a dark block = 1:1. It settles from 108% to 100% */
+@keyframes swipe { from { transform: skewX(-8deg) rotate(-.6deg) scaleX(1.08); } }
 .hl, .hl * { color: var(--on-mark); }
 
 .btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; border-radius: 10px; color: var(--t2); font-weight: 600; }
